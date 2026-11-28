@@ -54,6 +54,7 @@ export interface PairingAttemptEvent {
 export interface LiveSyncChannel {
   token: string;
   updatedAtMs: number;
+  lastEaHeartbeatMs?: number;
   account: any;
   robots: Map<string, any>;
   symbols: string[];

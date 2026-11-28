@@ -572,7 +572,7 @@ function buildSnapshotResponse(channelId: string, channel: LiveSyncChannel) {
     robots,
     symbols: channel.symbols,
     activeContracts: channel.activeContracts,
-    serverReceivedAt: new Date(channel.updatedAtMs).toISOString(),
+    serverReceivedAt: channel.lastEaHeartbeatMs ? new Date(channel.lastEaHeartbeatMs).toISOString() : null,
     pairingEvents: channel.pairingEvents,
   };
 }
@@ -947,7 +947,8 @@ async function startServer() {
       return;
     }
 
-    const serverReceivedAt = new Date().toISOString();
+    channel.lastEaHeartbeatMs = Date.now();
+    const serverReceivedAt = new Date(channel.lastEaHeartbeatMs).toISOString();
 
     if (body.pingTest === true) {
       pushPairingEvent(channel, {

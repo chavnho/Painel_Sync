@@ -42,28 +42,29 @@ export function DashboardHeader({
   }, []);
 
   const lastSyncMs = lastSyncAt ? Date.parse(lastSyncAt) : NaN;
-  const delaySec = Number.isFinite(lastSyncMs) ? Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000)) : null;
-  const isStale = robotsCount > 0 && delaySec !== null && delaySec > 10;
+  const hasLiveHeartbeat = Number.isFinite(lastSyncMs);
+  const delaySec = hasLiveHeartbeat ? Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000)) : null;
+  const isStale = hasLiveHeartbeat && delaySec !== null && delaySec > 10;
 
   const statusText =
-    robotsCount > 0
-      ? isStale
-        ? `Atraso MT5 (${delaySec}s)`
-        : 'MT5 Conectado'
-      : streamStatus === 'listening'
-        ? 'Aguardando MT5'
-        : streamStatus === 'error'
-          ? 'Reconectando'
-          : 'Conectando';
+    streamStatus === 'error'
+      ? 'Reconectando'
+      : !hasLiveHeartbeat
+        ? streamStatus === 'listening'
+          ? 'Aguardando EA'
+          : 'Conectando'
+        : isStale
+          ? `Atraso MT5 (${delaySec}s)`
+          : 'MT5 Conectado';
 
   const statusColorClass =
-    robotsCount > 0
-      ? isStale
-        ? 'text-amber-400'
-        : 'text-emerald-400'
-      : streamStatus === 'error'
-        ? 'text-rose-400'
-        : 'text-gray-300';
+    streamStatus === 'error'
+      ? 'text-rose-400'
+      : !hasLiveHeartbeat
+        ? 'text-amber-300'
+        : isStale
+          ? 'text-amber-400'
+          : 'text-emerald-400';
 
   return (
     <header className="h-14 shrink-0 bg-[#0F141C] border-b border-[#1E2633] px-6 flex items-center justify-between gap-6">
