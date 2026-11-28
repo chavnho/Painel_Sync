@@ -88,6 +88,8 @@ const requestQueue: PendingRequest[] = [];
 const MAX_CHART_CANDLES = 35000;
 const SERVER_STARTED_AT = new Date().toISOString();
 const chartCandlesCache = new Map<string, NormalizedCandle[]>();
+const chartCandlesUpdatedAt = new Map<string, number>();
+const CHART_CACHE_TTL_MS = 10_000;
 const requestDateMap = new Map<string, string>();
 const activeChartFocus = new Map<string, { symbol: string; timeframe: string; expiresAt: number }>();
 const lastChannelSignature = new Map<string, string>();
@@ -776,9 +778,11 @@ async function startServer() {
 
     const tailRaw = req.query.tail ? Number(req.query.tail) : 0;
     const tailCount = Number.isFinite(tailRaw) && tailRaw > 0 ? Math.min(500, Math.floor(tailRaw)) : 0;
-    const cachedChart = chartCandlesCache.get(`${channelId}:${symKey}:${tfKey}`);
+    const cacheKey = `${channelId}:${symKey}:${tfKey}`;
+    const cachedChart = chartCandlesCache.get(cacheKey);
+    const cacheAgeMs = Date.now() - (chartCandlesUpdatedAt.get(cacheKey) || 0);
 
-    if (cachedChart && cachedChart.length > 0) {
+    if (cachedChart && cachedChart.length > 0 && cacheAgeMs <= CHART_CACHE_TTL_MS) {
       res.json({
         ok: true,
         candles: tailCount > 0 ? cachedChart.slice(-tailCount) : cachedChart,
@@ -792,14 +796,44 @@ async function startServer() {
     );
 
     if (!robot) {
-      res.status(404).json({ error: `Candles para ${symbol} (${timeframe}) ainda não disponíveis.` });
+      if (cachedChart && cachedChart.length > 0) {
+        res.json({
+          ok: true,
+          stale: true,
+          candles: tailCount > 0 ? cachedChart.slice(-tailCount) : cachedChart,
+        });
+        return;
+      }
+      res.status(404).json({ error: `Candles para ${symbol} (${timeframe}) ainda n?o dispon?veis.` });
       return;
     }
-
 
     let candles = robot.candles;
     if (tfKey && robot.candlesByTimeframe && robot.candlesByTimeframe[tfKey]) {
       candles = robot.candlesByTimeframe[tfKey];
+    }
+
+    if (candles && candles.length > 0) {
+      const byTime = new Map<number, NormalizedCandle>();
+      for (const c of cachedChart || []) { const t = Number(c.time ?? 0); if (t > 0) byTime.set(t, c); }
+      for (const c of candles) { const t = Number(c.time ?? 0); if (t > 0) byTime.set(t, c); }
+      const mergedFallback = Array.from(byTime.entries()).sort((a, b) => a[0] - b[0]).slice(-MAX_CHART_CANDLES).map(([, c], i) => ({ ...c, index: i }));
+      chartCandlesCache.set(cacheKey, mergedFallback);
+      chartCandlesUpdatedAt.set(cacheKey, Date.now());
+      res.json({
+        ok: true,
+        candles: tailCount > 0 ? mergedFallback.slice(-tailCount) : mergedFallback,
+      });
+      return;
+    }
+
+    if (cachedChart && cachedChart.length > 0) {
+      res.json({
+        ok: true,
+        stale: true,
+        candles: tailCount > 0 ? cachedChart.slice(-tailCount) : cachedChart,
+      });
+      return;
     }
 
     res.json({
@@ -989,8 +1023,9 @@ async function startServer() {
       //console.log(`[Gráfico] ${chartSymbol} (${chartTf}) -> ${body.isChartDelta ? "Delta (2 velas)" : `Snapshot (${chartCandles.length} velas)`}`);
 
       if (chartSymbol && body.isChartDelta === true) {
-        const existing = chartCandlesCache.get(`${channelId}:${chartSymbol}:${chartTf}`) || [];
-        if (existing.length > 0 && chartCandles.length > 0) {
+        const cacheKey = `${channelId}:${chartSymbol}:${chartTf}`;
+        const existing = chartCandlesCache.get(cacheKey) || [];
+        if (chartCandles.length > 0) {
           const merged = [...existing];
           for (const incoming of chartCandles.slice(-3)) {
             const idx = merged.findIndex((c) => c.time === incoming.time);
@@ -1002,7 +1037,8 @@ async function startServer() {
           }
           merged.sort((a, b) => Number(a.time ?? 0) - Number(b.time ?? 0));
           const trimmed = merged.slice(-MAX_CHART_CANDLES).map((c, i) => ({ ...c, index: i }));
-          chartCandlesCache.set(`${channelId}:${chartSymbol}:${chartTf}`, trimmed);
+          chartCandlesCache.set(cacheKey, trimmed);
+          chartCandlesUpdatedAt.set(cacheKey, Date.now());
                   }
         channel.updatedAtMs = Date.now();
         res.json({

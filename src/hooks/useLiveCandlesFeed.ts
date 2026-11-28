@@ -79,7 +79,7 @@ export function useLiveCandlesFeed({
   token,
   symbol,
   timeframe,
-  intervalMs = 250,
+  intervalMs = 1000,
   tailSize = 10,
   forceInitialSync = true,
   onCandles,
@@ -99,6 +99,7 @@ export function useLiveCandlesFeed({
     const controller = new AbortController();
     let inFlight = false;
     let needFullTail = true;
+    let lastKnownTime = 0;
 
     const load = async (isFirstLoad: boolean) => {
       if (isFirstLoad) onLoadingRef.current?.(true);

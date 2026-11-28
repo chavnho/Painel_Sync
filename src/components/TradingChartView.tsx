@@ -354,6 +354,7 @@ export const TradingChartView = memo(function TradingChartView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const renderedCandlesMetaRef = useRef<{ key: string; count: number; firstTime: number; lastTime: number } | null>(null);
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const tradeLinesPrimitiveRef = useRef<TradeLinesPrimitive | null>(null);
@@ -799,6 +800,7 @@ const markersPlugin = createSeriesMarkers(candleSeries, []);
       chart.remove();
       chartRef.current = null;
       candleSeriesRef.current = null;
+      renderedCandlesMetaRef.current = null;
       markersPluginRef.current = null;
       subSeriesRef.current = null;
       priceLinesRef.current = [];

@@ -4,6 +4,20 @@ import type {
 } from '../types/trading';
 
 const STORAGE_KEY = 'painel_sync_mt5_credentials_v2';
+const TAB_CLIENT_KEY = 'painel_sync_tab_client_id_v1';
+
+export function getTabClientId(): string {
+  try {
+    let id = sessionStorage.getItem(TAB_CLIENT_KEY);
+    if (!id) {
+      id = randomId('tab_', 10);
+      sessionStorage.setItem(TAB_CLIENT_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'tab_default';
+  }
+}
 
 export const API_BASE_URL = String(
   import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
@@ -53,6 +67,7 @@ export async function fetchCandles(channelId: string, token: string, symbol: str
 
   const response = await fetch(url, {
     headers: {
+      'X-Client-Id': getTabClientId(),
       "x-sync-token": token,
     },
     signal,
