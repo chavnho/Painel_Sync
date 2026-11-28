@@ -98,7 +98,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
           <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] flex flex-col justify-between space-y-4">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-300">Status das Conex?es</h3>
+                <h3 className="text-sm font-semibold text-gray-300">Status das Conexões</h3>
                 <span className="text-[11px] font-mono text-gray-500">{creds.channelId}</span>
               </div>
               <div className="divide-y divide-[#1E2633] text-xs [&>div]:py-2.5 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
@@ -112,12 +112,12 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-gray-400">Servi?o / EA MT5:</span>
+                  <span className="text-gray-400">Serviço / EA MT5:</span>
                   <span className="inline-flex items-center gap-1.5 font-mono font-bold">
                     <span className={`w-2 h-2 rounded-full ${streamStatus === 'error' ? 'bg-gray-600' : telemetry?.serverReceivedAt ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`} />
                     <span className={streamStatus === 'error' ? 'text-gray-500' : telemetry?.serverReceivedAt ? 'text-emerald-400' : 'text-amber-300'}>
                       {streamStatus === 'error'
-                        ? 'Indispon?vel (Servidor offline)'
+                        ? 'Indisponível (Servidor offline)'
                         : telemetry?.serverReceivedAt
                           ? `CONECTADO (${new Date(telemetry.serverReceivedAt).toLocaleTimeString('pt-BR')})`
                           : 'Aguardando MT5...'}

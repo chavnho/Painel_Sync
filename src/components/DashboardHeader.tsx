@@ -107,7 +107,7 @@ export function DashboardHeader({
           <span className="text-[11px] font-mono text-gray-400 tabular-nums whitespace-nowrap">
             {account
               ? `${account.broker ? account.broker.split(' ')[0] : account.server || 'MT5'} · ${account.mode}`
-              : 'Canal pronto'}
+              : streamStatus === 'error' ? 'Servidor offline' : 'Aguardando conta'}
             {lastSyncAt ? ` • ${new Date(lastSyncAt).toLocaleTimeString('pt-BR')}` : ''}
             {serverStartedAt ? ` • Srv ${new Date(serverStartedAt).toLocaleTimeString('pt-BR')}` : ''}
           </span>
