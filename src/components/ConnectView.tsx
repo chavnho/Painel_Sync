@@ -98,15 +98,36 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
           <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] flex flex-col justify-between space-y-4">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-300">Status do Stream</h3>
-                <div className="flex items-center gap-2">
-                  <span className={`w-2.5 h-2.5 rounded-full ${streamStatus === 'listening' ? 'bg-emerald-500 animate-pulse' : streamStatus === 'error' ? 'bg-rose-500/75' : 'bg-blue-500'}`} />
-                  <span className={`text-xs font-mono font-bold ${statusColor[streamStatus]}`}>{streamStatus.toUpperCase()}</span>
-                </div>
+                <h3 className="text-sm font-semibold text-gray-300">Status das Conex?es</h3>
+                <span className="text-[11px] font-mono text-gray-500">{creds.channelId}</span>
               </div>
-              <div className="divide-y divide-[#1E2633] text-xs [&>div]:py-2 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
-                <div className="flex justify-between"><span className="text-gray-400">Canal Ativo:</span><span className="font-mono text-gray-200">{creds.channelId}</span></div>
-                <div className="flex justify-between"><span className="text-gray-400">Última Recepção:</span><span className="font-mono text-gray-200">{telemetry?.serverReceivedAt ? new Date(telemetry.serverReceivedAt).toLocaleTimeString('pt-BR') : 'Aguardando EA'}</span></div>
+              <div className="divide-y divide-[#1E2633] text-xs [&>div]:py-2.5 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400">Servidor Node (SSE):</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono font-bold">
+                    <span className={`w-2 h-2 rounded-full ${streamStatus === 'listening' ? 'bg-emerald-500 animate-pulse' : streamStatus === 'error' ? 'bg-rose-500' : 'bg-amber-400'}`} />
+                    <span className={streamStatus === 'listening' ? 'text-emerald-400' : streamStatus === 'error' ? 'text-rose-400' : 'text-amber-300'}>
+                      {streamStatus === 'listening' ? 'ONLINE' : streamStatus === 'error' ? 'OFFLINE (Sem resposta)' : 'CONECTANDO...'}
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400">Servi?o / EA MT5:</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono font-bold">
+                    <span className={`w-2 h-2 rounded-full ${streamStatus === 'error' ? 'bg-gray-600' : telemetry?.serverReceivedAt ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`} />
+                    <span className={streamStatus === 'error' ? 'text-gray-500' : telemetry?.serverReceivedAt ? 'text-emerald-400' : 'text-amber-300'}>
+                      {streamStatus === 'error'
+                        ? 'Indispon?vel (Servidor offline)'
+                        : telemetry?.serverReceivedAt
+                          ? `CONECTADO (${new Date(telemetry.serverReceivedAt).toLocaleTimeString('pt-BR')})`
+                          : 'Aguardando MT5...'}
+                    </span>
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-400">Canal Ativo:</span>
+                  <span className="font-mono text-gray-200">{creds.channelId}</span>
+                </div>
               </div>
             </div>
             <div className="pt-2 border-t border-[#1E2633]">
