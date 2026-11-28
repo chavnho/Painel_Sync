@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Palette, Radio, Settings2 } from 'lucide-react';
 import { ThemeSettingsModal } from './ThemeSettingsModal';
 import type { AccountSnapshot, DashboardView } from '../types/trading';
@@ -35,6 +35,19 @@ export function DashboardHeader({
   const isConnectActive = activeView === 'connect';
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
+  const statusPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!statusPopoverOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (statusPopoverRef.current && !statusPopoverRef.current.contains(e.target as Node)) {
+        setStatusPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [statusPopoverOpen]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -99,43 +112,73 @@ export function DashboardHeader({
       </nav>
 
       <div className="shrink-0 flex items-center gap-3">
-        <div
-          title={[
-            `Servidor Node: ${streamStatus === 'listening' ? 'ONLINE' : streamStatus === 'error' ? 'OFFLINE' : 'Conectando'}${serverStartedAt ? ` (desde ${new Date(serverStartedAt).toLocaleTimeString('pt-BR')})` : ''}`,
-            `Serviço MT5: ${statusText}${lastSyncAt ? ` (último pulso ${new Date(lastSyncAt).toLocaleTimeString('pt-BR')})` : ''}`,
-            account ? `Conta: ${account.broker ? account.broker.split(' ').slice(0, 2).join(' ') : account.server || 'MT5'} · ${account.mode}` : 'Aguardando dados da conta',
-          ].join('\n')}
-          className="hidden lg:flex items-center gap-2.5 cursor-default"
-        >
-          <span className="text-sm font-mono font-semibold text-gray-100 whitespace-nowrap">
-            {account
-              ? (account.broker ? account.broker.trim().split(/\s+/).slice(0, 2).join(' ') : account.server || 'MT5')
-              : streamStatus === 'error'
-                ? 'Servidor offline'
-                : 'Painel Sync'}
-          </span>
-          <span className="inline-flex items-center gap-2.5 ml-2">
-            <span
-              className={`w-3 h-3 rounded-full ${
-                streamStatus === 'listening'
-                  ? 'bg-emerald-500'
-                  : streamStatus === 'error'
-                    ? 'bg-rose-500'
-                    : 'bg-amber-400 animate-pulse'
-              }`}
-            />
-            <span
-              className={`w-3 h-3 rounded-full ${
-                streamStatus === 'error'
-                  ? 'bg-gray-600'
-                  : isOffline
-                    ? 'bg-gray-500'
-                    : isDelayed
-                      ? 'bg-amber-500 animate-pulse'
-                      : 'bg-emerald-500 animate-pulse'
-              }`}
-            />
-          </span>
+        <div ref={statusPopoverRef} className="relative hidden lg:flex items-center">
+          <button
+            type="button"
+            onClick={() => setStatusPopoverOpen((v) => !v)}
+            className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-[#18202B] transition-colors cursor-pointer"
+          >
+            <span className="text-sm font-mono font-semibold text-gray-100 whitespace-nowrap">
+              {account
+                ? (account.broker ? account.broker.trim().split(/\s+/).slice(0, 2).join(' ') : account.server || 'MT5')
+                : streamStatus === 'error'
+                  ? 'Servidor offline'
+                  : 'Painel Sync'}
+            </span>
+            <span className="inline-flex items-center gap-2.5 ml-2">
+              <span
+                className={`w-3 h-3 rounded-full ${
+                  streamStatus === 'listening'
+                    ? 'bg-emerald-500'
+                    : streamStatus === 'error'
+                      ? 'bg-rose-500'
+                      : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              <span
+                className={`w-3 h-3 rounded-full ${
+                  streamStatus === 'error'
+                    ? 'bg-gray-600'
+                    : isOffline
+                      ? 'bg-gray-500'
+                      : isDelayed
+                        ? 'bg-amber-500 animate-pulse'
+                        : 'bg-emerald-500 animate-pulse'
+                }`}
+              />
+            </span>
+          </button>
+
+          {statusPopoverOpen && (
+            <div className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-[#0F141C] border border-[#2E3A4B] shadow-2xl p-3.5 z-50 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#1E2633]">
+                <span className="font-semibold text-gray-200">Status das Conexões</span>
+                <span className="font-mono text-[11px] text-gray-400">
+                  {account ? `${account.mode} · #${account.login}` : 'Sem conta'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-gray-400 flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${streamStatus === 'listening' ? 'bg-emerald-500' : streamStatus === 'error' ? 'bg-rose-500' : 'bg-amber-400'}`} />
+                  Servidor Node
+                </span>
+                <span className={`font-mono font-semibold ${streamStatus === 'listening' ? 'text-emerald-400' : streamStatus === 'error' ? 'text-rose-400' : 'text-amber-300'}`}>
+                  {streamStatus === 'listening' ? 'ONLINE' : streamStatus === 'error' ? 'OFFLINE' : 'Conectando'}
+                  {serverStartedAt ? ` (${new Date(serverStartedAt).toLocaleTimeString('pt-BR')})` : ''}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-gray-400 flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${streamStatus === 'error' ? 'bg-gray-600' : isOffline ? 'bg-gray-500' : isDelayed ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                  Serviço MT5
+                </span>
+                <span className={`font-mono font-semibold ${statusColorClass}`}>
+                  {statusText}
+                  {lastSyncAt ? ` (${new Date(lastSyncAt).toLocaleTimeString('pt-BR')})` : ''}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         <button

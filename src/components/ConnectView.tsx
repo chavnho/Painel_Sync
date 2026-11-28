@@ -63,7 +63,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
             </button>
           )}
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 gap-6">
           <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
             <h3 className="text-sm font-semibold text-gray-300">Dados de Conexão</h3>
             <div className="space-y-2">
@@ -98,55 +98,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
               {copiedField === 'eaCode' ? 'Código copiado!' : mqlMode === 'service' ? 'Copiar código do Serviço (Painel_Sync.mq5)' : 'Copiar código do EA (Painel_Sync.mq5)'}
             </button>
           </div>
-          <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-300">Status das Conexões</h3>
-                
-              </div>
-              <div className="divide-y divide-[#1E2633] text-xs [&>div]:py-2.5 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-gray-400">Servidor Node (SSE):</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono font-bold">
-                    <span className={`w-2 h-2 rounded-full ${streamStatus === 'listening' ? 'bg-emerald-500 animate-pulse' : streamStatus === 'error' ? 'bg-rose-500' : 'bg-amber-400'}`} />
-                    <span className={streamStatus === 'listening' ? 'text-emerald-400' : streamStatus === 'error' ? 'text-rose-400' : 'text-amber-300'}>
-                      {streamStatus === 'listening' ? 'ONLINE' : streamStatus === 'error' ? 'OFFLINE (Sem resposta)' : 'CONECTANDO...'}
-                    </span>
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-gray-400">Serviço / EA MT5:</span>
-                  {(() => {
-                    const lastMs = telemetry?.serverReceivedAt ? Date.parse(telemetry.serverReceivedAt) : NaN;
-                    const hasBeat = Number.isFinite(lastMs);
-                    const delaySec = hasBeat ? Math.max(0, Math.floor((nowMs - lastMs) / 1000)) : null;
-                    const isDelayed = hasBeat && delaySec !== null && delaySec > 6 && delaySec <= 15;
-                    const isOffline = !hasBeat || (delaySec !== null && delaySec > 15);
-                    const dotClass = streamStatus === 'error' ? 'bg-gray-600' : isOffline ? 'bg-gray-500' : isDelayed ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500 animate-pulse';
-                    const txtClass = streamStatus === 'error' ? 'text-gray-500' : isOffline ? 'text-gray-400' : isDelayed ? 'text-amber-400' : 'text-emerald-400';
-                    const label = streamStatus === 'error'
-                      ? 'Indisponível (Servidor offline)'
-                      : isOffline
-                        ? 'DESLIGADO'
-                        : isDelayed
-                          ? `ATRASO (${delaySec}s)`
-                          : `CONECTADO (${new Date(lastMs).toLocaleTimeString('pt-BR')})`;
-                    return (
-                      <span className="inline-flex items-center gap-1.5 font-mono font-bold">
-                        <span className={`w-2 h-2 rounded-full ${dotClass}`} />
-                        <span className={txtClass}>{label}</span>
-                      </span>
-                    );
-                  })()}
-                </div>
-                
-              </div>
-            </div>
-            <div className="pt-2 border-t border-[#1E2633]">
-              <p className="text-[11px] text-gray-500 mb-1">Endpoint Stream SSE:</p>
-              <code className="block p-2 bg-[#090D12] rounded border border-[#1E2633] break-all text-[10px] text-emerald-400">{`${endpointUrl}/api/mt5-sync/${creds.channelId}/stream?token=${creds.token}`}</code>
-            </div>
-          </div>
+          
         </div>
         <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
           <h2 className="text-lg font-semibold flex items-center gap-2"><Info className="w-5 h-5 text-gray-400" />Conta MT5</h2>
