@@ -124,10 +124,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
                     </span>
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">Canal da Sessão:</span>
-                  <span className="font-mono text-gray-200">{creds.channelId}</span>
-                </div>
+                
               </div>
             </div>
             <div className="pt-2 border-t border-[#1E2633]">
