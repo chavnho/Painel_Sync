@@ -99,7 +99,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-gray-300">Status das Conexões</h3>
-                <span className="text-[11px] font-mono text-gray-500">{creds.channelId}</span>
+                
               </div>
               <div className="divide-y divide-[#1E2633] text-xs [&>div]:py-2.5 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
                 <div className="flex items-center justify-between gap-2">
@@ -125,7 +125,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Canal Ativo:</span>
+                  <span className="text-gray-400">Canal da Sessão:</span>
                   <span className="font-mono text-gray-200">{creds.channelId}</span>
                 </div>
               </div>
