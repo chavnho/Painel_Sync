@@ -63,7 +63,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
             </button>
           )}
         </div>
-        <div className="grid grid-cols-1 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
             <h3 className="text-sm font-semibold text-gray-300">Dados de Conexão</h3>
             <div className="space-y-2">
@@ -98,9 +98,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
               {copiedField === 'eaCode' ? 'Código copiado!' : mqlMode === 'service' ? 'Copiar código do Serviço (Painel_Sync.mq5)' : 'Copiar código do EA (Painel_Sync.mq5)'}
             </button>
           </div>
-          
-        </div>
-        <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
+          <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
           <h2 className="text-lg font-semibold flex items-center gap-2"><Info className="w-5 h-5 text-gray-400" />Conta MT5</h2>
           {telemetry?.account ? (
             <div className="divide-y divide-[#1E2633] text-sm [&>div]:py-2 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
@@ -112,6 +110,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
               {telemetry.account.margin > 0 && (<div className="flex justify-between"><span className="text-gray-400">Margem Retida:</span><span className="font-mono text-amber-400">R$ {telemetry.account.margin.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span></div>)}
             </div>
           ) : (<div className="text-sm text-gray-500 italic">Aguardando dados da conta...</div>)}
+          </div>
         </div>
         <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633]">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">

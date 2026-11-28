@@ -627,7 +627,7 @@ export const BacktestReplayView = memo(function BacktestReplayView({ creds, acti
       rightPriceScale: { borderColor: '#1E2633' },
     });
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: '#10B981', downColor: '#EF4444', borderUpColor: '#10B981', borderDownColor: '#EF4444', wickUpColor: '#10B981', wickDownColor: '#EF4444',
+      upColor: getComputedStyle(document.documentElement).getPropertyValue('--color-profit').trim() || '#10B981', downColor: getComputedStyle(document.documentElement).getPropertyValue('--color-loss').trim() || '#F43F5E', borderUpColor: getComputedStyle(document.documentElement).getPropertyValue('--color-profit').trim() || '#10B981', borderDownColor: getComputedStyle(document.documentElement).getPropertyValue('--color-loss').trim() || '#F43F5E', wickUpColor: getComputedStyle(document.documentElement).getPropertyValue('--color-profit').trim() || '#10B981', wickDownColor: getComputedStyle(document.documentElement).getPropertyValue('--color-loss').trim() || '#F43F5E',
     });
     markersPluginRef.current = createSeriesMarkers(series, []);
     const tradeLinesPrimitive = new TradeLinesPrimitive();
@@ -721,7 +721,7 @@ export const BacktestReplayView = memo(function BacktestReplayView({ creds, acti
     }
     if (simResult?.openPosition) {
       const op = simResult.openPosition;
-      pendingPriceLines.push({ price: op.entryPrice, color: op.side === 'COMPRA' ? '#10B981' : '#EF4444', lineWidth: 2, lineStyle: 0, title: `${op.side} ${op.volume}x` });
+      pendingPriceLines.push({ price: op.entryPrice, color: op.side === 'COMPRA' ? (getComputedStyle(document.documentElement).getPropertyValue('--color-profit').trim() || '#10B981') : (getComputedStyle(document.documentElement).getPropertyValue('--color-loss').trim() || '#F43F5E'), lineWidth: 2, lineStyle: 0, title: `${op.side} ${op.volume}x` });
       if (op.tp > 0) pendingPriceLines.push({ price: op.tp, color: '#38BDF8', lineWidth: 1, lineStyle: 2, title: 'TP' });
       if (op.sl > 0) pendingPriceLines.push({ price: op.sl, color: '#F59E0B', lineWidth: 1, lineStyle: 2, title: 'SL' });
     }
@@ -789,7 +789,7 @@ export const BacktestReplayView = memo(function BacktestReplayView({ creds, acti
         markers.push({
           time: entryT,
           position: isBuy ? 'belowBar' : 'aboveBar',
-          color: isBuy ? '#10B981' : '#EF4444',
+          color: isBuy ? (getComputedStyle(document.documentElement).getPropertyValue('--color-profit').trim() || '#10B981') : (getComputedStyle(document.documentElement).getPropertyValue('--color-loss').trim() || '#F43F5E'),
           shape: isBuy ? 'arrowUp' : 'arrowDown',
           text: isBuy ? 'C' : 'V',
         });
@@ -820,7 +820,7 @@ export const BacktestReplayView = memo(function BacktestReplayView({ creds, acti
           markers.push({
             time: openTime,
             position: isBuy ? 'belowBar' : 'aboveBar',
-            color: isBuy ? '#10B981' : '#EF4444',
+            color: isBuy ? (getComputedStyle(document.documentElement).getPropertyValue('--color-profit').trim() || '#10B981') : (getComputedStyle(document.documentElement).getPropertyValue('--color-loss').trim() || '#F43F5E'),
             shape: isBuy ? 'arrowUp' : 'arrowDown',
             text: isBuy ? 'C' : 'V',
           });
