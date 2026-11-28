@@ -11,6 +11,8 @@ interface ConnectViewProps {
   creds: { channelId: string; token: string };
 }
 export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSession, creds }: ConnectViewProps) {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => { const id = window.setInterval(() => setNowMs(Date.now()), 1000); return () => window.clearInterval(id); }, []);
   const [copiedField, setCopiedField] = React.useState<'channelId' | 'token' | 'endpoint' | 'eaCode' | null>(null);
   const [mqlMode, setMqlMode] = React.useState<'ea' | 'service'>('ea');
   const [logFilter, setLogFilter] = React.useState<'all' | 'orders' | 'positions' | 'connection' | 'server'>('all');
