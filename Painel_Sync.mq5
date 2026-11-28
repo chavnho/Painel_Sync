@@ -216,6 +216,20 @@ void SendToServer(const string jsonPayload)
    }
 }
 
+void SendStopNotice()
+{
+   string url = InpEndpointUrl + "/api/mt5-sync/" + InpChannelId;
+   string headers = "Content-Type: application/json\r\nX-Sync-Token: " + InpToken + "\r\n";
+   string payload = "{\"event\":\"SERVICE_STOPPED\"}";
+   char data[];
+   int len = StringToCharArray(payload, data, 0, WHOLE_ARRAY, CP_UTF8);
+   if(len <= 1) return;
+   ArrayResize(data, len - 1);
+   char result[];
+   string resultHeaders = "";
+   WebRequest("POST", url, headers, 600, data, result, resultHeaders);
+}
+
 // <<< END HttpClient.mqh
 // >>> BEGIN OrderGuard.mqh
 // >>> BEGIN Config.mqh
@@ -1628,6 +1642,7 @@ void OnStart()
          SendSymbolsReport();
       }
    }
+   SendStopNotice();
    CleanupTempSymbols("", 0);
    Print("PainelSync Service: Monitoramento encerrado.");
 }

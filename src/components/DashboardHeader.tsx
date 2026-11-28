@@ -44,25 +44,26 @@ export function DashboardHeader({
   const lastSyncMs = lastSyncAt ? Date.parse(lastSyncAt) : NaN;
   const hasLiveHeartbeat = Number.isFinite(lastSyncMs);
   const delaySec = hasLiveHeartbeat ? Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000)) : null;
-  const isStale = hasLiveHeartbeat && delaySec !== null && delaySec > 6;
+  const isDelayed = hasLiveHeartbeat && delaySec !== null && delaySec > 6 && delaySec <= 15;
+  const isOffline = !hasLiveHeartbeat || (delaySec !== null && delaySec > 15);
 
   const statusText =
     streamStatus === 'error'
       ? 'Reconectando'
-      : !hasLiveHeartbeat
+      : isOffline
         ? streamStatus === 'listening'
           ? 'MT5 Desligado'
           : 'Conectando'
-        : isStale
+        : isDelayed
           ? `Atraso MT5 (${delaySec}s)`
           : 'MT5 Conectado';
 
   const statusColorClass =
     streamStatus === 'error'
       ? 'text-rose-400'
-      : !hasLiveHeartbeat
+      : isOffline
         ? 'text-gray-400'
-        : isStale
+        : isDelayed
           ? 'text-amber-400'
           : 'text-emerald-400';
 
@@ -98,9 +99,9 @@ export function DashboardHeader({
       </nav>
 
       <div className="shrink-0 flex items-center gap-3">
-        <div className={`hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090D12] border text-xs transition-colors ${isStale ? 'border-amber-500/60 bg-amber-950/20' : 'border-[#1E2633]'}`}>
+        <div className={`hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090D12] border text-xs transition-colors ${isDelayed ? 'border-amber-500/60 bg-amber-950/20' : 'border-[#1E2633]'}`}>
           <span className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${statusColorClass}`}>
-            {isStale ? <AlertTriangle className="w-3.5 h-3.5 shrink-0 animate-pulse" /> : <Radio className="w-3.5 h-3.5 shrink-0" />}
+            {isDelayed ? <AlertTriangle className="w-3.5 h-3.5 shrink-0 animate-pulse" /> : <Radio className="w-3.5 h-3.5 shrink-0" />}
             <span>{statusText}</span>
           </span>
           <span className="text-gray-600">•</span>

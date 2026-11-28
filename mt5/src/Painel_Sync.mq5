@@ -38,6 +38,7 @@ void OnStart()
          SendSymbolsReport();
       }
    }
+   SendStopNotice();
    CleanupTempSymbols("", 0);
    Print("PainelSync Service: Monitoramento encerrado.");
 }

@@ -120,14 +120,15 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
                     const lastMs = telemetry?.serverReceivedAt ? Date.parse(telemetry.serverReceivedAt) : NaN;
                     const hasBeat = Number.isFinite(lastMs);
                     const delaySec = hasBeat ? Math.max(0, Math.floor((nowMs - lastMs) / 1000)) : null;
-                    const isStale = hasBeat && delaySec !== null && delaySec > 6;
-                    const dotClass = streamStatus === 'error' ? 'bg-gray-600' : !hasBeat ? 'bg-gray-500' : isStale ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500 animate-pulse';
-                    const txtClass = streamStatus === 'error' ? 'text-gray-500' : !hasBeat ? 'text-gray-400' : isStale ? 'text-amber-400' : 'text-emerald-400';
+                    const isDelayed = hasBeat && delaySec !== null && delaySec > 6 && delaySec <= 15;
+                    const isOffline = !hasBeat || (delaySec !== null && delaySec > 15);
+                    const dotClass = streamStatus === 'error' ? 'bg-gray-600' : isOffline ? 'bg-gray-500' : isDelayed ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500 animate-pulse';
+                    const txtClass = streamStatus === 'error' ? 'text-gray-500' : isOffline ? 'text-gray-400' : isDelayed ? 'text-amber-400' : 'text-emerald-400';
                     const label = streamStatus === 'error'
                       ? 'Indisponível (Servidor offline)'
-                      : !hasBeat
+                      : isOffline
                         ? 'DESLIGADO'
-                        : isStale
+                        : isDelayed
                           ? `ATRASO (${delaySec}s)`
                           : `CONECTADO (${new Date(lastMs).toLocaleTimeString('pt-BR')})`;
                     return (
