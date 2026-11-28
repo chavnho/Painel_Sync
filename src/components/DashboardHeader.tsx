@@ -44,14 +44,14 @@ export function DashboardHeader({
   const lastSyncMs = lastSyncAt ? Date.parse(lastSyncAt) : NaN;
   const hasLiveHeartbeat = Number.isFinite(lastSyncMs);
   const delaySec = hasLiveHeartbeat ? Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000)) : null;
-  const isStale = hasLiveHeartbeat && delaySec !== null && delaySec > 10;
+  const isStale = hasLiveHeartbeat && delaySec !== null && delaySec > 6;
 
   const statusText =
     streamStatus === 'error'
       ? 'Reconectando'
       : !hasLiveHeartbeat
         ? streamStatus === 'listening'
-          ? 'Aguardando EA'
+          ? 'MT5 Desligado'
           : 'Conectando'
         : isStale
           ? `Atraso MT5 (${delaySec}s)`
@@ -61,7 +61,7 @@ export function DashboardHeader({
     streamStatus === 'error'
       ? 'text-rose-400'
       : !hasLiveHeartbeat
-        ? 'text-amber-300'
+        ? 'text-gray-400'
         : isStale
           ? 'text-amber-400'
           : 'text-emerald-400';

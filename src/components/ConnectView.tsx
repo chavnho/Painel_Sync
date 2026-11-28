@@ -116,16 +116,27 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-gray-400">Serviço / EA MT5:</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono font-bold">
-                    <span className={`w-2 h-2 rounded-full ${streamStatus === 'error' ? 'bg-gray-600' : telemetry?.serverReceivedAt ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`} />
-                    <span className={streamStatus === 'error' ? 'text-gray-500' : telemetry?.serverReceivedAt ? 'text-emerald-400' : 'text-amber-300'}>
-                      {streamStatus === 'error'
-                        ? 'Indisponível (Servidor offline)'
-                        : telemetry?.serverReceivedAt
-                          ? `CONECTADO (${new Date(telemetry.serverReceivedAt).toLocaleTimeString('pt-BR')})`
-                          : 'Aguardando MT5...'}
-                    </span>
-                  </span>
+                  {(() => {
+                    const lastMs = telemetry?.serverReceivedAt ? Date.parse(telemetry.serverReceivedAt) : NaN;
+                    const hasBeat = Number.isFinite(lastMs);
+                    const delaySec = hasBeat ? Math.max(0, Math.floor((nowMs - lastMs) / 1000)) : null;
+                    const isStale = hasBeat && delaySec !== null && delaySec > 6;
+                    const dotClass = streamStatus === 'error' ? 'bg-gray-600' : !hasBeat ? 'bg-gray-500' : isStale ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500 animate-pulse';
+                    const txtClass = streamStatus === 'error' ? 'text-gray-500' : !hasBeat ? 'text-gray-400' : isStale ? 'text-amber-400' : 'text-emerald-400';
+                    const label = streamStatus === 'error'
+                      ? 'Indisponível (Servidor offline)'
+                      : !hasBeat
+                        ? 'DESLIGADO'
+                        : isStale
+                          ? `ATRASO (${delaySec}s)`
+                          : `CONECTADO (${new Date(lastMs).toLocaleTimeString('pt-BR')})`;
+                    return (
+                      <span className="inline-flex items-center gap-1.5 font-mono font-bold">
+                        <span className={`w-2 h-2 rounded-full ${dotClass}`} />
+                        <span className={txtClass}>{label}</span>
+                      </span>
+                    );
+                  })()}
                 </div>
                 
               </div>
