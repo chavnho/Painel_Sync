@@ -144,15 +144,11 @@ function buildTimedCandles(rawCandles: LiveCandle[], tfMinutes: number): TimedCa
   );
 
   if (allHaveUnix) {
-    const out: TimedCandle[] = [];
-    let lastTs = 0;
-    for (const c of validCandles) {
-      let ts = Math.floor(c.time as number);
-      if (ts <= lastTs) ts = lastTs + Math.max(60, tfMinutes * 60);
-      lastTs = ts;
-      out.push({ candle: c, utcTime: ts as UTCTimestamp });
-    }
-    return out;
+    const byTime = new Map<number, LiveCandle>();
+    for (const c of validCandles) byTime.set(Math.floor(c.time as number), c);
+    return Array.from(byTime.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([ts, c]) => ({ candle: c, utcTime: ts as UTCTimestamp }));
   }
 
   // Fallback determinístico quando o EA antigo envia apenas "HH:MM"
@@ -176,23 +172,20 @@ function buildTimedCandles(rawCandles: LiveCandle[], tfMinutes: number): TimedCa
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000
   );
 
-  const out: TimedCandle[] = [];
-  let lastTs = 0;
+  const byTime = new Map<number, LiveCandle>();
   for (let i = 0; i < validCandles.length; i++) {
     const c = validCandles[i];
     const mins = parseHhMm(c.timeLabel);
     const relativeDays = dayOffsets[i] - maxDayOffset;
-    let ts =
+    const ts =
       mins !== null
         ? todayMidnightUtcSec + relativeDays * 86400 + mins * 60
         : todayMidnightUtcSec + i * Math.max(60, tfMinutes * 60);
-    if (ts <= lastTs) {
-      ts = lastTs + Math.max(60, tfMinutes * 60);
-    }
-    lastTs = ts;
-    out.push({ candle: c, utcTime: ts as UTCTimestamp });
+    byTime.set(ts, c);
   }
-  return out;
+  return Array.from(byTime.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([ts, c]) => ({ candle: c, utcTime: ts as UTCTimestamp }));
 }
 
 const SYMBOLS_CACHE_PREFIX = 'painel_sync_symbols_v1_';
@@ -354,6 +347,7 @@ export const TradingChartView = memo(function TradingChartView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const renderedCandlesMetaRef = useRef<{ key: string; count: number; firstTime: number; lastTime: number } | null>(null);
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const tradeLinesPrimitiveRef = useRef<TradeLinesPrimitive | null>(null);
@@ -438,6 +432,12 @@ export const TradingChartView = memo(function TradingChartView({
       try {
         const { channelId, token } = loadOrCreateMt5SyncCredentials();
         const mt5Tf = toMt5Timeframe(selectedTf);
+        const shouldHeal =
+          !isFirstLoad && forceHealNext && Date.now() - lastHealAt >= 15_000;
+        if (shouldHeal) {
+          forceHealNext = false;
+          lastHealAt = Date.now();
+        }
         const result = isFirstLoad
           ? await syncCandlesWithMt5(
               channelId,
@@ -451,15 +451,23 @@ export const TradingChartView = memo(function TradingChartView({
                 signal: controller.signal,
               }
             )
-          : await fetchCandles(
-              channelId,
-              token,
-              activeSymbol,
-              mt5Tf,
-              controller.signal,
-              undefined,
-              needFullTail ? undefined : 10
-            );
+          : shouldHeal
+            ? await syncCandlesWithMt5(
+                channelId,
+                token,
+                activeSymbol,
+                mt5Tf,
+                { force: true, timeoutMs: 8000, intervalMs: 800, signal: controller.signal }
+              )
+            : await fetchCandles(
+                channelId,
+                token,
+                activeSymbol,
+                mt5Tf,
+                controller.signal,
+                undefined,
+                needFullTail ? undefined : 10
+              );
 
         if (!controller.signal.aborted) {
           if (result && result.length > 0) {
@@ -472,7 +480,10 @@ export const TradingChartView = memo(function TradingChartView({
                 timeframeToSeconds(selectedTf),
                 isFirstLoad
               );
-              if (res.hadGap) needFullTail = true;
+              if (res.hadGap) {
+                needFullTail = true;
+                forceHealNext = true;
+              }
               return res.changed ? res.candles : prev;
             });
             setManualError(null);
@@ -495,6 +506,8 @@ export const TradingChartView = memo(function TradingChartView({
 
     let inFlight = false;
     let needFullTail = true;
+    let forceHealNext = false;
+    let lastHealAt = 0;
     const tickLive = (first: boolean) => {
       if (inFlight) return;
       inFlight = true;
@@ -504,7 +517,7 @@ export const TradingChartView = memo(function TradingChartView({
     forceRefreshRef.current = false;
     const interval = setInterval(() => {
       tickLive(false);
-    }, 250);
+    }, 1000);
 
     return () => {
       controller.abort();
@@ -550,7 +563,7 @@ export const TradingChartView = memo(function TradingChartView({
       const baseMin = TF_MINUTES[rTf] ?? 5;
       const targetMin = TF_MINUTES[tfKey] ?? 5;
       if (targetMin > baseMin && targetMin % baseMin === 0 && rCandles.length > 0) {
-        const agg = aggregateCandles(rCandles, targetMin / baseMin);
+        const agg = aggregateCandles(rCandles, targetMin / baseMin, baseMin * 60);
         if (!bestNative || agg.length > bestNative.candles.length) {
           bestNative = { candles: agg, robot: r };
         }
@@ -799,6 +812,7 @@ const markersPlugin = createSeriesMarkers(candleSeries, []);
       chart.remove();
       chartRef.current = null;
       candleSeriesRef.current = null;
+      renderedCandlesMetaRef.current = null;
       markersPluginRef.current = null;
       subSeriesRef.current = null;
       priceLinesRef.current = [];
@@ -814,15 +828,43 @@ const markersPlugin = createSeriesMarkers(candleSeries, []);
     if (!chart || !candleSeries || timedCandles.length === 0) return;
 
     try {
-    candleSeries.setData(
-      timedCandles.map((tc) => ({
-        time: tc.utcTime,
-        open: tc.candle.open,
-        high: tc.candle.high,
-        low: tc.candle.low,
-        close: tc.candle.close,
-      }))
-    );
+    const candleData = timedCandles.map((tc) => ({
+      time: tc.utcTime,
+      open: tc.candle.open,
+      high: tc.candle.high,
+      low: tc.candle.low,
+      close: tc.candle.close,
+    }));
+    const renderKey = `${activeSymbol}:${selectedTf}`;
+    const firstTime = Number(timedCandles[0].utcTime);
+    const lastTime = Number(timedCandles[timedCandles.length - 1].utcTime);
+    const meta = renderedCandlesMetaRef.current;
+    const canAppend =
+      meta !== null &&
+      meta.key === renderKey &&
+      meta.firstTime === firstTime &&
+      timedCandles.length >= meta.count &&
+      timedCandles.length - meta.count <= 2;
+
+    if (!canAppend || meta === null) {
+      candleSeries.setData(candleData);
+    } else if (timedCandles.length === meta.count) {
+      if (lastTime === meta.lastTime) {
+        candleSeries.update(candleData[candleData.length - 1]);
+      } else {
+        candleSeries.setData(candleData);
+      }
+    } else {
+      for (let i = Math.max(0, meta.count - 1); i < candleData.length; i++) {
+        candleSeries.update(candleData[i]);
+      }
+    }
+    renderedCandlesMetaRef.current = {
+      key: renderKey,
+      count: timedCandles.length,
+      firstTime,
+      lastTime,
+    };
 
 // Marcadores consolidados de todos os robôs no ativo (ordenados por timestamp)
     // Marcadores consolidados de todos os robôs no ativo + posição aberta em tempo real

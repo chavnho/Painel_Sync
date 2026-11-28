@@ -79,7 +79,7 @@ export function useLiveCandlesFeed({
   token,
   symbol,
   timeframe,
-  intervalMs = 250,
+  intervalMs = 1000,
   tailSize = 10,
   forceInitialSync = true,
   onCandles,

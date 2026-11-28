@@ -800,6 +800,36 @@ void FetchPendingRequest()
          }
       }
    }
+   // 3b. Focos adicionais por aba (activeCharts)
+   int acKey = StringFind(response, "\"activeCharts\"");
+   if(acKey >= 0)
+   {
+      int acStart = StringFind(response, "[", acKey);
+      int acEnd = (acStart >= 0) ? FindJsonClosingDelim(response, acStart, '[', ']') : -1;
+      if(acStart >= 0 && acEnd > acStart)
+      {
+         int acPos = acStart + 1;
+         while(acPos < acEnd)
+         {
+            int oStart = StringFind(response, "{", acPos);
+            if(oStart < 0 || oStart >= acEnd) break;
+            int oEnd = FindJsonClosingDelim(response, oStart, '{', '}');
+            if(oEnd < 0 || oEnd > acEnd) break;
+            string oObj = StringSubstr(response, oStart, oEnd - oStart + 1);
+            string oSym = ExtractJsonString(oObj, "symbol");
+            string oTf  = ExtractJsonString(oObj, "timeframe");
+            if(oSym != "" && oTf != "")
+            {
+               if(oSym != g_focusSymbol || oTf != g_focusTimeframe)
+               {
+                  TrackTempSymbol(oSym);
+                  SendCandlesData(oSym, StringToTimeframe(oTf), "", 10, true);
+               }
+            }
+            acPos = oEnd + 1;
+         }
+      }
+   }
    // 4. Alimenta candles dos robos gerenciados ativos no painel (watchSymbols)
    int wKey = StringFind(response, "\"watchSymbols\"");
    if(wKey >= 0)

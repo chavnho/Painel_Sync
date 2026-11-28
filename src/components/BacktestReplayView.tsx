@@ -686,7 +686,7 @@ export const BacktestReplayView = memo(function BacktestReplayView({ creds, acti
       })));
     }
     if (!(isStepPlusOne || isLiveTickIncremental)) {
-      lastPriceLinesSigRef.current = "";
+      lastPriceLinesSigRef.current = "__reset__";
       lastMarkersSigRef.current = "";
     }
     lastRenderedSeriesRef.current = activeCandles;
