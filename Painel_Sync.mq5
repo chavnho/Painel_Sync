@@ -1,3 +1,4 @@
+// >>> BEGIN Config.mqh
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -19,7 +20,8 @@ input int             InpSyncIntervalSec     = 2;                       // Inter
 input int             InpFastFeedMs          = 200;                     // Pulso Rapido do Grafico em Foco (ms, 0 = off)
 input int             InpMaxChartBars        = 1000;                    // Maximo de Candles por Grafico
 input int             InpHistoryBackfillDays = 90;                      // Dias de Historico Retroativo (0 = desativa)
-input bool            InpIncludeManual       = true;                    // Incluir Operacoes Manuais (Magic = 0)
+input bool            InpIncludeManual       = true;
+input bool            InpRequireHardStop     = true;                      // Exigir Stop Loss fisico em OPEN_ORDER                    // Incluir Operacoes Manuais (Magic = 0)
 input ENUM_TIMEFRAMES InpDefaultTimeframe    = PERIOD_CURRENT;          // Timeframe Padrao (Service / sem grafico)
 
 input group "=== 3. Logs na Aba Experts ==="
@@ -59,6 +61,301 @@ string   g_focusSymbol = "";
 string   g_focusTimeframe = "";
 string   g_lastFastSig = "";
 uint     g_fastBackoffUntilMs = 0;
+
+int FindJsonClosingDelim(const string src, const int startIdx, const ushort openCh, const ushort closeCh)
+{
+   int len = StringLen(src);
+   if(startIdx < 0 || startIdx >= len || StringGetCharacter(src, startIdx) != openCh)
+      return -1;
+   int depth = 0;
+   bool inString = false;
+   bool escaped = false;
+   for(int i = startIdx; i < len; i++)
+   {
+      ushort ch = StringGetCharacter(src, i);
+      if(inString)
+      {
+         if(escaped) { escaped = false; continue; }
+         if(ch == '\\') { escaped = true; continue; }
+         if(ch == '"') { inString = false; }
+         continue;
+      }
+      if(ch == '"') { inString = true; continue; }
+      if(ch == openCh) depth++;
+      else if(ch == closeCh)
+      {
+         depth--;
+         if(depth == 0) return i;
+      }
+   }
+   return -1;
+}
+
+string EscapeJson(string s)
+{
+   StringReplace(s, "\\", "\\\\");
+   StringReplace(s, "\"", "\\\"");
+   StringReplace(s, "\r", " ");
+   StringReplace(s, "\n", " ");
+   return s;
+}
+
+string ExtractJsonString(const string json, const string key)
+{
+   string pattern = "\"" + key + "\"";
+   int pos = StringFind(json, pattern);
+   if(pos == -1) return "";
+   int start = pos + StringLen(pattern);
+   int len = StringLen(json);
+   while(start < len && StringGetCharacter(json, start) != ':') start++;
+   start++;
+   while(start < len && (StringGetCharacter(json, start) == ' ' || StringGetCharacter(json, start) == '"')) start++;
+   int end = start;
+   while(end < len && StringGetCharacter(json, end) != '"' && StringGetCharacter(json, end) != ',' && StringGetCharacter(json, end) != '}') end++;
+   return StringSubstr(json, start, end - start);
+}
+
+ENUM_TIMEFRAMES StringToTimeframe(string tf)
+{
+   StringToUpper(tf);
+   if(tf == "M1")  return PERIOD_M1;
+   if(tf == "M2")  return PERIOD_M2;
+   if(tf == "M3")  return PERIOD_M3;
+   if(tf == "M5")  return PERIOD_M5;
+   if(tf == "M15") return PERIOD_M15;
+   if(tf == "M30") return PERIOD_M30;
+   if(tf == "H1")  return PERIOD_H1;
+   if(tf == "H4")  return PERIOD_H4;
+   if(tf == "D1" || tf == "D")   return PERIOD_D1;
+   if(tf == "W1" || tf == "W")   return PERIOD_W1;
+   if(tf == "MN1" || tf == "M")  return PERIOD_MN1;
+   return PERIOD_M5;
+}
+
+string TimeframeToShortString(ENUM_TIMEFRAMES period)
+{
+   switch(period)
+   {
+      case PERIOD_CURRENT: return "";
+      case PERIOD_M1:  return "M1";
+      case PERIOD_M2:  return "M2";
+      case PERIOD_M3:  return "M3";
+      case PERIOD_M5:  return "M5";
+      case PERIOD_M15: return "M15";
+      case PERIOD_M30: return "M30";
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// ------------------------------------------- 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+      case PERIOD_H1:  return "H1";
+      case PERIOD_H4:  return "H4";
+      case PERIOD_D1:  return "D1";
+      case PERIOD_W1:  return "W1";
+      case PERIOD_MN1: return "MN1";
+      default:         return "M5";
+   }
+}
+//'@
+//Add-Content -Path "Painel_Sync.mq5" -Value $parte2 -Encoding UTF8
+//Write-Host "Painel_Sync.mq5 finalizado com sucesso!" -ForegroundColor Green
+
+
+
+// <<< END Config.mqh
+// >>> BEGIN HttpClient.mqh
+// >>> BEGIN Config.mqh
+
+// <<< END Config.mqh
+
+int SendToTicksEndpoint(const string jsonPayload)
+{
+   string url = InpEndpointUrl;
+   int apiPos = StringFind(url, "/api/mt5-sync/");
+   if(apiPos > 0)
+      url = StringSubstr(url, 0, apiPos) + "/api/mt5-sync/" + InpChannelId + "/ticks";
+   else
+      url = url + "/api/mt5-sync/" + InpChannelId + "/ticks";
+   char post[], result[];
+   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + InpToken + "\r\n";
+   string resHeaders;
+   ResetLastError();
+   int len = StringToCharArray(jsonPayload, post, 0, StringLen(jsonPayload), CP_UTF8);
+   if(len > 0 && post[len - 1] == 0) ArrayResize(post, len - 1);
+   int code = WebRequest("POST", url, headers, 15000, post, result, resHeaders);
+   string respPreview = (ArraySize(result) > 0) ? StringSubstr(CharArrayToString(result, 0, -1, CP_UTF8), 0, 140) : "(vazio)";
+   if(InpLogCandleRequests || InpDebug) Print("PainelSync [TICKS POST] URL=", url, " | bytes=", ArraySize(post), " | HTTP=", code, " | err=", GetLastError(), " | resp=", respPreview);
+   return code;
+}
+
+void SendToServer(const string jsonPayload)
+{
+   string url = InpEndpointUrl + "/api/mt5-sync/" + InpChannelId;
+   string headers = "Content-Type: application/json\r\nX-Sync-Token: " + InpToken + "\r\n";
+
+   char data[];
+   int len = StringToCharArray(jsonPayload, data, 0, WHOLE_ARRAY, CP_UTF8);
+   if(len > 0) ArrayResize(data, len - 1);
+
+   char result[];
+   string resultHeaders = "";
+
+   ResetLastError();
+   int res = WebRequest("POST", url, headers, 3000, data, result, resultHeaders);
+   if(res == -1)
+   {
+      Print("PainelSync: Erro WebRequest (", GetLastError(), "). Libere ", InpEndpointUrl, " em Ferramentas > Opcoes > Expert Advisors.");
+   }
+   else if(InpLogServer)
+   {
+      Print("PainelSync [HTTP] POST telemetria -> status=", res, " (", ArraySize(data), " bytes)");
+   }
+   if(res >= 400)
+   {
+      Print("PainelSync: HTTP ", res, " -> ", CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8));
+   }
+}
+
+// <<< END HttpClient.mqh
+// >>> BEGIN OrderGuard.mqh
+// >>> BEGIN Config.mqh
+
+// <<< END Config.mqh
+// >>> BEGIN HttpClient.mqh
+
+// <<< END HttpClient.mqh
+
+string g_processedCmdIds[];
+
+bool IsCommandAlreadyProcessed(const string id) {
+   if(id == "") return false;
+   if(GlobalVariableCheck("PS_CMD_" + id)) return true;
+   int n = ArraySize(g_processedCmdIds);
+   for(int i = 0; i < n; i++) {
+      if(g_processedCmdIds[i] == id) return true;
+   }
+   return false;
+}
+
+void MarkCommandProcessed(const string id) {
+   if(id == "") return;
+   GlobalVariableSet("PS_CMD_" + id, (double)TimeLocal());
+   int n = ArraySize(g_processedCmdIds);
+   if(n >= 120) {
+      for(int i = 1; i < n; i++) g_processedCmdIds[i - 1] = g_processedCmdIds[i];
+      g_processedCmdIds[n - 1] = id;
+   } else {
+      ArrayResize(g_processedCmdIds, n + 1);
+      g_processedCmdIds[n] = id;
+   }
+}
+
+bool HasOpenPositionForMagic(const long magic, const string sym) {
+   if(magic <= 0) return false;
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetInteger(POSITION_MAGIC) == magic && (sym == "" || PositionGetString(POSITION_SYMBOL) == sym)) return true;
+   }
+   return false;
+}
+
+void SendCommandAck(const string id, const bool ok, const ulong oTk, const ulong pTk, const uint rc, const string msg) {
+   string u = InpEndpointUrl + "/api/mt5-sync/" + InpChannelId + "/commands/" + id + "/ack";
+   string h = "Content-Type: application/json\r\nX-Sync-Token: " + InpToken + "\r\n";
+   string m = msg; StringReplace(m, "\\", "/"); StringReplace(m, "\"", "'");
+   string p = "{\"ok\":" + (ok ? "true" : "false") + ",\"orderTicket\":\"" + (oTk > 0 ? IntegerToString((long)oTk) : "") + "\",\"positionTicket\":\"" + (pTk > 0 ? IntegerToString((long)pTk) : "") + "\",\"retcode\":" + IntegerToString((int)rc) + ",\"message\":\"" + m + "\"}";
+   char post, res; string rH = "";
+   int len = StringToCharArray(p, post, 0, WHOLE_ARRAY, CP_UTF8); if(len > 0) ArrayResize(post, len - 1);
+   WebRequest("POST", u, h, 3000, post, res, rH);
+}
+
+bool ClosePosTk(const ulong tk, uint &rc, string &msg) {
+   if(!PositionSelectByTicket(tk)) { rc = 10013; msg = "Nao encontrada"; return false; }
+   string sym = PositionGetString(POSITION_SYMBOL); double vol = PositionGetDouble(POSITION_VOLUME);
+   ENUM_POSITION_TYPE pt = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE); long mg = PositionGetInteger(POSITION_MAGIC);
+   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s);
+   r.action = TRADE_ACTION_DEAL; r.position = tk; r.symbol = sym; r.volume = vol; r.magic = mg; r.deviation = 50; r.type_filling = ORDER_FILLING_RETURN;
+   if(pt == POSITION_TYPE_BUY) { r.type = ORDER_TYPE_SELL; r.price = NormalizeDouble(SymbolInfoDouble(sym, SYMBOL_BID), dg); }
+   else { r.type = ORDER_TYPE_BUY; r.price = NormalizeDouble(SymbolInfoDouble(sym, SYMBOL_ASK), dg); }
+   bool ok = OrderSend(r, s);
+   if(!ok || (s.retcode != TRADE_RETCODE_DONE && s.retcode != TRADE_RETCODE_PLACED && s.retcode != TRADE_RETCODE_DONE_PARTIAL)) { r.type_filling = ORDER_FILLING_IOC; ZeroMemory(s); ok = OrderSend(r, s); }
+   rc = s.retcode; msg = s.comment;
+   Print("PainelSync [CMD] Fechar #" + IntegerToString((long)tk) + " -> retcode=" + IntegerToString((int)rc) + " (" + msg + ")");
+   return (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
+}
+
+void ExecuteRemoteCommand(const string obj) {
+   string id = ExtractJsonString(obj, "id"), act = ExtractJsonString(obj, "action"), sym = ExtractJsonString(obj, "symbol"), side = ExtractJsonString(obj, "side");
+   string mgS = ExtractJsonString(obj, "magicNumber"), ptS = ExtractJsonString(obj, "positionTicket"), otS = ExtractJsonString(obj, "orderTicket");
+   string vS = ExtractJsonString(obj, "volume"), pS = ExtractJsonString(obj, "price"), slS = ExtractJsonString(obj, "sl"), tpS = ExtractJsonString(obj, "tp");
+   long tMg = (mgS != "") ? StringToInteger(mgS) : -1;
+   ulong tPos = (ptS != "") ? (ulong)StringToInteger(ptS) : 0, tOrd = (otS != "") ? (ulong)StringToInteger(otS) : 0;
+   double vol = (vS != "") ? StringToDouble(vS) : 0.0, prc = (pS != "") ? StringToDouble(pS) : 0.0;
+   double sl = (slS != "") ? StringToDouble(slS) : 0.0, tp = (tpS != "") ? StringToDouble(tpS) : 0.0;
+   if(id == "" || act == "") return;
+
+   if(IsCommandAlreadyProcessed(id)) {
+      Print("PainelSync [GUARD] Duplicado ignorado: " + id);
+      SendCommandAck(id, true, 0, 0, 10009, "Ja processado");
+      return;
+   }
+   MarkCommandProcessed(id);
+
+   if(act == "CLOSE_MAGIC") {
+      if(tPos > 0) { uint rc = 0; string m = ""; bool ok = ClosePosTk(tPos, rc, m); SendCommandAck(id, ok, 0, tPos, rc, ok ? "Zerada" : m); return; }
+      ulong tks;
+      for(int i = PositionsTotal() - 1; i >= 0; i--) { ulong tk = PositionGetTicket(i); if(tk == 0) continue; long pm = PositionGetInteger(POSITION_MAGIC); if(tMg >= 0 && pm != tMg) continue; if(tMg < 0 && pm == 0 && !InpIncludeManual) continue; if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue; int n = ArraySize(tks); ArrayResize(tks, n + 1); tks[n] = tk; }
+      int c = 0, fail = 0; uint lrc = 10009; string lm = "Nenhuma posicao";
+      for(int k = 0; k < ArraySize(tks); k++) { if(ClosePosTk(tks[k], lrc, lm)) c++; else fail++; }
+      SendCommandAck(id, fail == 0, 0, 0, lrc, fail > 0 ? ("Zeradas: " + IntegerToString(c) + " | Falhas: " + IntegerToString(fail)) : (c > 0 ? ("Zeradas: " + IntegerToString(c)) : lm)); return;
+   }
+   if(act == "CANCEL_ORDERS" || act == "CLOSE_ALL") {
+      int c = 0, failP = 0, ca = 0, failO = 0; uint rc = 10009; string m = "";
+      if(act == "CLOSE_ALL") {
+         ulong ap; for(int i = PositionsTotal() - 1; i >= 0; i--) { ulong tk = PositionGetTicket(i); if(tk == 0) continue; long pm = PositionGetInteger(POSITION_MAGIC); if(tMg >= 0 && pm != tMg) continue; if(tMg < 0 && pm == 0 && !InpIncludeManual) continue; if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue; int n = ArraySize(ap); ArrayResize(ap, n + 1); ap[n] = tk; }
+         for(int k = 0; k < ArraySize(ap); k++) { if(ClosePosTk(ap[k], rc, m)) c++; else failP++; }
+      }
+      ulong ao; for(int i = OrdersTotal() - 1; i >= 0; i--) { ulong ot = OrderGetTicket(i); if(ot == 0 || !OrderSelect(ot)) continue; long om = OrderGetInteger(ORDER_MAGIC); if(tMg >= 0 && om != tMg) continue; if(tMg < 0 && om == 0 && !InpIncludeManual) continue; if(sym != "" && OrderGetString(ORDER_SYMBOL) != sym) continue; int n = ArraySize(ao); ArrayResize(ao, n + 1); ao[n] = ot; }
+      for(int k = 0; k < ArraySize(ao); k++) { MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_REMOVE; r.order = ao[k]; bool okR = OrderSend(r, s); if(okR && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED)) ca++; else { failO++; rc = s.retcode; m = s.comment; } }
+      bool okAll = (failP == 0 && failO == 0);
+      SendCommandAck(id, okAll, 0, 0, okAll ? 10009 : rc, "Zerado: " + IntegerToString(c) + " pos, " + IntegerToString(ca) + " ord"); return;
+   }
+   if(act == "MODIFY_SL_TP") {
+      if(tPos > 0 && PositionSelectByTicket(tPos)) { string pSym = PositionGetString(POSITION_SYMBOL); int dg = (int)SymbolInfoInteger(pSym, SYMBOL_DIGITS); MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_SLTP; r.position = tPos; r.symbol = pSym; r.sl = (sl > 0.0) ? NormalizeDouble(sl, dg) : 0.0; r.tp = (tp > 0.0) ? NormalizeDouble(tp, dg) : 0.0; bool ok = OrderSend(r, s); bool done = (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED)); SendCommandAck(id, done, 0, tPos, s.retcode, done ? "SL/TP atualizado" : s.comment); return; }
+      if(tOrd > 0 && OrderSelect(tOrd)) { string oSym = OrderGetString(ORDER_SYMBOL); int dg = (int)SymbolInfoInteger(oSym, SYMBOL_DIGITS); MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_MODIFY; r.order = tOrd; r.price = (prc > 0.0) ? NormalizeDouble(prc, dg) : OrderGetDouble(ORDER_PRICE_OPEN); r.sl = (sl > 0.0) ? NormalizeDouble(sl, dg) : 0.0; r.tp = (tp > 0.0) ? NormalizeDouble(tp, dg) : 0.0; bool ok = OrderSend(r, s); bool done = (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED)); SendCommandAck(id, done, tOrd, 0, s.retcode, done ? "Ordem modificada" : s.comment); return; }
+      SendCommandAck(id, false, tOrd, tPos, 10013, "Nao encontrada"); return;
+   }
+   if(act == "OPEN_ORDER") {
+      if(sym == "" || vol <= 0.0) { SendCommandAck(id, false, 0, 0, 10013, "Invalidos"); return; }
+      if(InpRequireHardStop && sl <= 0.0) { SendCommandAck(id, false, 0, 0, 10016, "Bloqueado: SL fisico obrigatorio"); return; }
+      if(tMg > 0 && HasOpenPositionForMagic(tMg, sym)) { SendCommandAck(id, false, 0, 0, 10013, "Bloqueado: robo ja posicionado"); return; }
+      SymbolSelect(sym, true); MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP), minV = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN), maxV = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
+      if(step > 0.0) vol = MathRound(vol / step) * step; if(minV > 0.0 && vol < minV) vol = minV; if(maxV > 0.0 && vol > maxV) vol = maxV;
+      r.symbol = sym; r.volume = NormalizeDouble(vol, 2); r.magic = (tMg >= 0) ? tMg : 0; r.deviation = 50; r.type_filling = ORDER_FILLING_RETURN;
+      if(sl > 0.0) r.sl = NormalizeDouble(sl, dg); if(tp > 0.0) r.tp = NormalizeDouble(tp, dg);
+      if(prc <= 0.0) { r.action = TRADE_ACTION_DEAL; r.type = (side == "VENDA") ? ORDER_TYPE_SELL : ORDER_TYPE_BUY; r.price = NormalizeDouble(SymbolInfoDouble(sym, (side == "VENDA") ? SYMBOL_BID : SYMBOL_ASK), dg); }
+      else { r.action = TRADE_ACTION_PENDING; r.type = (side == "VENDA") ? ORDER_TYPE_SELL_LIMIT : ORDER_TYPE_BUY_LIMIT; r.price = NormalizeDouble(prc, dg); }
+      bool sent = OrderSend(r, s);
+      if(!sent || (s.retcode != TRADE_RETCODE_DONE && s.retcode != TRADE_RETCODE_PLACED && s.retcode != TRADE_RETCODE_DONE_PARTIAL)) { r.type_filling = ORDER_FILLING_IOC; ZeroMemory(s); sent = OrderSend(r, s); }
+      bool ok = (sent && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
+      SendCommandAck(id, ok, s.order, s.deal, s.retcode, ok ? "Enviada" : s.comment);
+   }
+}
+
+// <<< END OrderGuard.mqh
+// >>> BEGIN FeedDelta.mqh
+// >>> BEGIN Config.mqh
+
+// <<< END Config.mqh
+// >>> BEGIN HttpClient.mqh
+
+// <<< END HttpClient.mqh
+// >>> BEGIN OrderGuard.mqh
+
+// <<< END OrderGuard.mqh
 
 void SendFastFocusDelta(const string symbol, const string tfStr)
 {
@@ -117,502 +414,6 @@ void SendFastFocusDelta(const string symbol, const string tfStr)
    }
 }
 
-void OnStart()
-{
-   Print("PainelSync Service v2.04: Iniciando monitoramento em segundo plano no canal ", InpChannelId, "...");
-
-   g_lastSymbolsReport = TimeCurrent();
-   SendSymbolsReport();
-   if(InpHistoryBackfillDays > 0)
-      SyncHistoricalTrades(InpHistoryBackfillDays);
-   SendAccountAndRobotsTelemetry();
-
-   while(!IsStopped())
-   {
-      int waitMs = MathMax(1, InpSyncIntervalSec) * 1000;
-      int fastStep = (InpFastFeedMs > 0) ? MathMax(100, InpFastFeedMs) : 200;
-      for(int elapsed = 0; elapsed < waitMs && !IsStopped(); elapsed += fastStep)
-      {
-         Sleep(fastStep);
-         if(IsStopped()) break;
-         if(InpFastFeedMs > 0 && g_focusSymbol != "" && g_focusTimeframe != "")
-            SendFastFocusDelta(g_focusSymbol, g_focusTimeframe);
-      }
-      if(IsStopped()) break;
-
-      if(!g_historySynced && InpHistoryBackfillDays > 0 && TimeCurrent() - g_lastHistoryRetry >= 30) { g_lastHistoryRetry = TimeCurrent(); SyncHistoricalTrades(InpHistoryBackfillDays); }
-      LogAccountStateChanges();
-      FetchPendingRequest();
-      SendAccountAndRobotsTelemetry();
-
-      if(TimeCurrent() - g_lastSymbolsReport >= 60)
-      {
-         g_lastSymbolsReport = TimeCurrent();
-         SendSymbolsReport();
-      }
-   }
-   CleanupTempSymbols("", 0);
-   Print("PainelSync Service: Monitoramento encerrado.");
-}
-
-void LogAccountStateChanges()
-{
-   ulong currPosT[]; string currPosD[];
-   int pTot = PositionsTotal();
-   for(int i = 0; i < pTot; i++)
-   {
-      ulong tk = PositionGetTicket(i);
-      if(tk == 0) continue;
-      long mg = PositionGetInteger(POSITION_MAGIC);
-      if(mg == 0 && !InpIncludeManual) continue;
-      string sym = PositionGetString(POSITION_SYMBOL);
-      int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-      string side = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "COMPRA" : "VENDA";
-      string desc = side + " " + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) + "x " + sym + " @ " + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), dg) + " (Magic #" + IntegerToString(mg) + ")";
-      int n = ArraySize(currPosT); ArrayResize(currPosT, n + 1); ArrayResize(currPosD, n + 1);
-      currPosT[n] = tk; currPosD[n] = desc;
-      if(g_stateInitialized && InpLogPositions)
-      {
-         bool found = false;
-         for(int k = 0; k < ArraySize(g_prevPosTickets); k++) if(g_prevPosTickets[k] == tk) { found = true; break; }
-         if(!found) Print("PainelSync [POSICOES] Aberta: ", desc);
-      }
-   }
-   if(g_stateInitialized && InpLogPositions)
-   {
-      for(int k = 0; k < ArraySize(g_prevPosTickets); k++)
-      {
-         bool stillOpen = false;
-         for(int j = 0; j < ArraySize(currPosT); j++) if(currPosT[j] == g_prevPosTickets[k]) { stillOpen = true; break; }
-         if(!stillOpen) Print("PainelSync [POSICOES] Encerrada: ", g_prevPosDesc[k]);
-      }
-   }
-   ArrayFree(g_prevPosTickets); ArrayFree(g_prevPosDesc); if(ArraySize(currPosT) > 0) { ArrayCopy(g_prevPosTickets, currPosT); ArrayCopy(g_prevPosDesc, currPosD); }
-
-   ulong currOrdT[]; string currOrdD[];
-   int oTot = OrdersTotal();
-   for(int i = 0; i < oTot; i++)
-   {
-      ulong tk = OrderGetTicket(i);
-      if(tk == 0) continue;
-      long mg = OrderGetInteger(ORDER_MAGIC);
-      if(mg == 0 && !InpIncludeManual) continue;
-      string sym = OrderGetString(ORDER_SYMBOL);
-      int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-      string desc = EnumToString((ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE)) + " " + DoubleToString(OrderGetDouble(ORDER_VOLUME_CURRENT), 2) + "x " + sym + " @ " + DoubleToString(OrderGetDouble(ORDER_PRICE_OPEN), dg) + " (Magic #" + IntegerToString(mg) + ")";
-      int n = ArraySize(currOrdT); ArrayResize(currOrdT, n + 1); ArrayResize(currOrdD, n + 1);
-      currOrdT[n] = tk; currOrdD[n] = desc;
-      if(g_stateInitialized && InpLogOrders)
-      {
-         bool found = false;
-         for(int k = 0; k < ArraySize(g_prevOrdTickets); k++) if(g_prevOrdTickets[k] == tk) { found = true; break; }
-         if(!found) Print("PainelSync [ORDENS] Criada: ", desc);
-      }
-   }
-   if(g_stateInitialized && InpLogOrders)
-   {
-      for(int k = 0; k < ArraySize(g_prevOrdTickets); k++)
-      {
-         bool stillExists = false;
-         for(int j = 0; j < ArraySize(currOrdT); j++) if(currOrdT[j] == g_prevOrdTickets[k]) { stillExists = true; break; }
-         if(!stillExists) Print("PainelSync [ORDENS] Removida/Cancelada: ", g_prevOrdDesc[k]);
-      }
-   }
-   ArrayFree(g_prevOrdTickets); ArrayFree(g_prevOrdDesc); if(ArraySize(currOrdT) > 0) { ArrayCopy(g_prevOrdTickets, currOrdT); ArrayCopy(g_prevOrdDesc, currOrdD); }
-   g_stateInitialized = true;
-}
-
-void SendAccountAndRobotsTelemetry()
-{
-   RobotSummary robots[];
-   int robotCount = 0;
-
-   int posTotal = PositionsTotal();
-   for(int i = 0; i < posTotal; i++)
-   {
-      ulong ticket = PositionGetTicket(i);
-      if(ticket == 0) continue;
-
-      long magic = PositionGetInteger(POSITION_MAGIC);
-      if(magic == 0 && !InpIncludeManual) continue;
-
-      string symbol  = PositionGetString(POSITION_SYMBOL);
-      string comment = PositionGetString(POSITION_COMMENT);
-      int idx = EnsureRobotEntry(robots, robotCount, magic, symbol, comment);
-
-      long posType     = PositionGetInteger(POSITION_TYPE);
-      string side      = (posType == POSITION_TYPE_BUY) ? "COMPRA" : "VENDA";
-      double volume    = PositionGetDouble(POSITION_VOLUME);
-      double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
-      double currPrice = PositionGetDouble(POSITION_PRICE_CURRENT);
-      double sl        = PositionGetDouble(POSITION_SL);
-      double tp        = PositionGetDouble(POSITION_TP);
-      double profit    = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-      datetime openDt  = (datetime)PositionGetInteger(POSITION_TIME);
-      int digits       = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
-      double point     = SymbolInfoDouble(symbol, SYMBOL_POINT);
-      double ptsOpen   = (point > 0) ? ((posType == POSITION_TYPE_BUY ? (currPrice - openPrice) : (openPrice - currPrice)) / point) : 0.0;
-
-      robots[idx].floatingPnl += profit;
-
-      if(!robots[idx].hasPosition)
-      {
-         robots[idx].hasPosition = true;
-         robots[idx].posJson = "{"
-            + "\"id\":\"" + IntegerToString((long)ticket) + "\""
-            + ",\"robotId\":\"" + robots[idx].robotId + "\""
-            + ",\"robotName\":\"" + EscapeJson(robots[idx].name) + "\""
-            + ",\"magicNumber\":" + IntegerToString(magic)
-            + ",\"symbol\":\"" + symbol + "\""
-            + ",\"side\":\"" + side + "\""
-            + ",\"volume\":" + DoubleToString(volume, 2)
-            + ",\"entryPrice\":" + DoubleToString(openPrice, digits)
-            + ",\"currentPrice\":" + DoubleToString(currPrice, digits)
-            + ",\"sl\":" + DoubleToString(sl, digits)
-            + ",\"tp\":" + DoubleToString(tp, digits)
-            + ",\"floatingPnlBrl\":" + DoubleToString(profit, 2)
-            + ",\"openTime\":\"" + TimeToString(openDt, TIME_DATE|TIME_MINUTES) + "\""
-            + ",\"pointsOpen\":" + DoubleToString(ptsOpen, 1)
-            + "}";
-      }
-   }
-
-   int ordTotal = OrdersTotal();
-   for(int i = 0; i < ordTotal; i++)
-   {
-      ulong orderTicket = OrderGetTicket(i);
-      if(orderTicket == 0) continue;
-
-      long magic = OrderGetInteger(ORDER_MAGIC);
-      if(magic == 0 && !InpIncludeManual) continue;
-
-      string symbol  = OrderGetString(ORDER_SYMBOL);
-      string comment = OrderGetString(ORDER_COMMENT);
-      int idx = EnsureRobotEntry(robots, robotCount, magic, symbol, comment);
-
-      long ordType     = OrderGetInteger(ORDER_TYPE);
-      string side      = (ordType == ORDER_TYPE_BUY_LIMIT || ordType == ORDER_TYPE_BUY_STOP || ordType == ORDER_TYPE_BUY_STOP_LIMIT) ? "COMPRA" : "VENDA";
-      string typeLabel = "ORDEM";
-      if(ordType == ORDER_TYPE_BUY_LIMIT)       typeLabel = "BUY LIMIT";
-      else if(ordType == ORDER_TYPE_SELL_LIMIT) typeLabel = "SELL LIMIT";
-      else if(ordType == ORDER_TYPE_BUY_STOP)   typeLabel = "BUY STOP";
-      else if(ordType == ORDER_TYPE_SELL_STOP)  typeLabel = "SELL STOP";
-
-      double volume    = OrderGetDouble(ORDER_VOLUME_CURRENT);
-      double ordPrice  = OrderGetDouble(ORDER_PRICE_OPEN);
-      double sl        = OrderGetDouble(ORDER_SL);
-      double tp        = OrderGetDouble(ORDER_TP);
-      int digits       = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
-
-      string ordObj = "{"
-         + "\"id\":\"" + IntegerToString((long)orderTicket) + "\""
-         + ",\"robotId\":\"" + robots[idx].robotId + "\""
-         + ",\"robotName\":\"" + EscapeJson(robots[idx].name) + "\""
-         + ",\"magicNumber\":" + IntegerToString(magic)
-         + ",\"symbol\":\"" + symbol + "\""
-         + ",\"side\":\"" + side + "\""
-         + ",\"orderType\":\"" + typeLabel + "\""
-         + ",\"volume\":" + DoubleToString(volume, 2)
-         + ",\"price\":" + DoubleToString(ordPrice, digits)
-         + ",\"sl\":" + DoubleToString(sl, digits)
-         + ",\"tp\":" + DoubleToString(tp, digits)
-         + "}";
-
-      if(robots[idx].ordersCount > 0)
-         robots[idx].ordersJson += ",";
-      robots[idx].ordersJson += ordObj;
-      robots[idx].ordersCount++;
-   }
-
-   MqlDateTime dtNow;
-   TimeToStruct(TimeCurrent(), dtNow);
-   dtNow.hour = 0; dtNow.min = 0; dtNow.sec = 0;
-   datetime startOfDay = StructToTime(dtNow);
-   double totalDailyPnl = 0.0;
-
-   if(HistorySelect(startOfDay, TimeCurrent()))
-   {
-      int dealsTotal = HistoryDealsTotal();
-      for(int i = 0; i < dealsTotal; i++)
-      {
-         ulong dealTicket = HistoryDealGetTicket(i);
-         if(dealTicket == 0) continue;
-
-         long entryType = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
-         if(entryType != DEAL_ENTRY_OUT && entryType != DEAL_ENTRY_OUT_BY)
-            continue;
-
-         long dealType = HistoryDealGetInteger(dealTicket, DEAL_TYPE);
-         if(dealType != DEAL_TYPE_BUY && dealType != DEAL_TYPE_SELL)
-            continue;
-
-         long magic = HistoryDealGetInteger(dealTicket, DEAL_MAGIC);
-         if(magic == 0 && !InpIncludeManual) continue;
-
-         string symbol  = HistoryDealGetString(dealTicket, DEAL_SYMBOL);
-         string comment = HistoryDealGetString(dealTicket, DEAL_COMMENT);
-         int idx = EnsureRobotEntry(robots, robotCount, magic, symbol, comment);
-
-         string side      = (dealType == DEAL_TYPE_SELL) ? "COMPRA" : "VENDA";
-         double volume    = HistoryDealGetDouble(dealTicket, DEAL_VOLUME);
-         double exitPrice = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
-         double pnl       = HistoryDealGetDouble(dealTicket, DEAL_PROFIT)
-                          + HistoryDealGetDouble(dealTicket, DEAL_SWAP)
-                          + HistoryDealGetDouble(dealTicket, DEAL_COMMISSION);
-         datetime exitDt  = (datetime)HistoryDealGetInteger(dealTicket, DEAL_TIME);
-         int digits       = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
-
-         long posId = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
-         double entryPrice = exitPrice;
-         datetime entryDt  = exitDt;
-         FindEntryDealInfo(posId, dealTicket, entryPrice, entryDt);
-
-         double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
-         double pts   = (point > 0) ? ((side == "COMPRA" ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / point) : 0.0;
-
-         robots[idx].realizedPnl += pnl;
-         totalDailyPnl += pnl;
-
-         string tradeObj = "{"
-            + "\"id\":\"" + IntegerToString((long)dealTicket) + "\""
-            + ",\"robotId\":\"" + robots[idx].robotId + "\""
-            + ",\"robotName\":\"" + EscapeJson(robots[idx].name) + "\""
-            + ",\"magicNumber\":" + IntegerToString(magic)
-            + ",\"symbol\":\"" + symbol + "\""
-            + ",\"side\":\"" + side + "\""
-            + ",\"entryDate\":\"" + TimeToString(entryDt, TIME_DATE) + "\""
-            + ",\"exitDate\":\"" + TimeToString(exitDt, TIME_DATE) + "\""
-            + ",\"entryTime\":\"" + TimeToString(entryDt, TIME_MINUTES|TIME_SECONDS) + "\""
-            + ",\"exitTime\":\"" + TimeToString(exitDt, TIME_MINUTES|TIME_SECONDS) + "\""
-            + ",\"entryPrice\":" + DoubleToString(entryPrice, digits)
-            + ",\"exitPrice\":" + DoubleToString(exitPrice, digits)
-            + ",\"volume\":" + DoubleToString(volume, 2)
-            + ",\"points\":" + DoubleToString(pts, 1)
-            + ",\"pnlBrl\":" + DoubleToString(pnl, 2)
-            + ",\"reason\":\"" + EscapeJson(comment != "" ? comment : "Fechamento MT5") + "\""
-            + "}";
-
-         if(robots[idx].tradesCount > 0)
-            robots[idx].tradesJson += ",";
-         robots[idx].tradesJson += tradeObj;
-         robots[idx].tradesCount++;
-      }
-   }
-
-//'@
-//Set-Content -Path "Painel_Sync.mq5" -Value $parte1 -Encoding UTF8
-//Write-Host "Parte 1 gravada com sucesso!" -ForegroundColor Green
-
-////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-   long login       = AccountInfoInteger(ACCOUNT_LOGIN);
-   string server    = AccountInfoString(ACCOUNT_SERVER);
-   string broker    = AccountInfoString(ACCOUNT_COMPANY);
-   string modeStr   = (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL) ? "REAL" : "DEMO";
-   long marginModeVal = AccountInfoInteger(ACCOUNT_MARGIN_MODE); string marginModeStr = (marginModeVal == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING || marginModeVal == 2) ? "HEDGE" : "NETTING";
-   double balance   = AccountInfoDouble(ACCOUNT_BALANCE);
-   double equity    = AccountInfoDouble(ACCOUNT_EQUITY);
-   double margin    = AccountInfoDouble(ACCOUNT_MARGIN);
-   double freeMarg  = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-   double totalFloat = equity - balance;
-
-   string json = "{";
-   json += "\"account\":{";
-   json += "\"login\":\"" + IntegerToString(login) + "\"";
-   json += ",\"server\":\"" + EscapeJson(server) + "\"";
-   json += ",\"broker\":\"" + EscapeJson(broker) + "\"";
-   json += ",\"mode\":\"" + modeStr + "\"";
-   json += ",\"marginMode\":\"" + marginModeStr + "\"";
-   json += ",\"balance\":" + DoubleToString(balance, 2);
-   json += ",\"equity\":" + DoubleToString(equity, 2);
-   json += ",\"margin\":" + DoubleToString(margin, 2);
-   json += ",\"freeMargin\":" + DoubleToString(freeMarg, 2);
-   json += ",\"dailyPnlBrl\":" + DoubleToString(totalDailyPnl + totalFloat, 2);
-   json += "}";
-
-   json += ",\"robots\":[";
-   string nowStr = TimeToString(TimeCurrent(), TIME_DATE|TIME_MINUTES|TIME_SECONDS);
-
-   for(int i = 0; i < robotCount; i++)
-   {
-      if(i > 0) json += ",";
-      double botDaily = robots[i].realizedPnl + robots[i].floatingPnl;
-      string statusStr = robots[i].hasPosition ? "Posicionado" : "Monitorando";
-
-      json += "{";
-      json += "\"robotId\":\"" + robots[i].robotId + "\"";
-      json += ",\"robotName\":\"" + EscapeJson(robots[i].name) + "\"";
-      json += ",\"name\":\"" + EscapeJson(robots[i].name) + "\"";
-      json += ",\"magicNumber\":" + IntegerToString(robots[i].magic);
-      json += ",\"symbol\":\"" + robots[i].symbol + "\"";
-      ENUM_TIMEFRAMES robotTf = (_Period != PERIOD_CURRENT) ? _Period : InpDefaultTimeframe;
-      json += ",\"timeframe\":\"" + TimeframeToShortString(robotTf) + "\"";
-      json += ",\"status\":\"" + statusStr + "\"";
-      json += ",\"lastUpdate\":\"" + nowStr + "\"";
-      json += ",\"position\":" + (robots[i].hasPosition ? robots[i].posJson : "null");
-      json += ",\"pendingOrders\":[" + robots[i].ordersJson + "]";
-      json += ",\"candles\":[]";
-      json += ",\"trades\":[" + robots[i].tradesJson + "]";
-      json += ",\"realizedPnlBrl\":" + DoubleToString(robots[i].realizedPnl, 2);
-      json += ",\"floatingPnlBrl\":" + DoubleToString(robots[i].floatingPnl, 2);
-      json += ",\"dailyPnlBrl\":" + DoubleToString(botDaily, 2);
-      json += "}";
-   }
-   json += "]}";
-
-   if(InpDebug)
-      Print("PainelSync [DEBUG] Telemetria: ", json);
-
-   SendToServer(json);
-}
-
-int EnsureRobotEntry(RobotSummary &robots[], int &count, const long magic, const string symbol, const string comment)
-{
-   string rId = "mt5_magic_" + IntegerToString(magic);
-   for(int i = 0; i < count; i++)
-   {
-      if(robots[i].robotId == rId)
-      {
-         if(robots[i].symbol == "" && symbol != "")
-            robots[i].symbol = symbol;
-         return i;
-      }
-   }
-
-   ArrayResize(robots, count + 1);
-   robots[count].magic       = magic;
-   robots[count].robotId     = rId;
-   robots[count].symbol      = symbol;
-   robots[count].hasPosition = false;
-   robots[count].posJson     = "null";
-   robots[count].ordersJson  = "";
-   robots[count].ordersCount = 0;
-   robots[count].tradesJson  = "";
-   robots[count].tradesCount = 0;
-   robots[count].realizedPnl = 0.0;
-   robots[count].floatingPnl = 0.0;
-
-   if(magic == 0)
-      robots[count].name = "Operacao Manual";
-   else if(comment != "" && StringFind(comment, "[") != 0)
-      robots[count].name = comment + " (#" + IntegerToString(magic) + ")";
-   else
-      robots[count].name = "Robo #" + IntegerToString(magic);
-
-   count++;
-   return count - 1;
-}
-
-void FindEntryDealInfo(const long posId, const ulong outTicket, double &entryPrice, datetime &entryDt)
-{
-   if(posId <= 0) return;
-   int total = HistoryDealsTotal();
-   double weightedSum = 0.0;
-   double totalVol = 0.0;
-   datetime firstDt = 0;
-
-   for(int i = 0; i < total; i++)
-   {
-      ulong t = HistoryDealGetTicket(i);
-      if(t == 0 || t == outTicket) continue;
-      if(HistoryDealGetInteger(t, DEAL_POSITION_ID) == posId &&
-         HistoryDealGetInteger(t, DEAL_ENTRY) == DEAL_ENTRY_IN)
-      {
-         double v = HistoryDealGetDouble(t, DEAL_VOLUME);
-         double p = HistoryDealGetDouble(t, DEAL_PRICE);
-         datetime dt = (datetime)HistoryDealGetInteger(t, DEAL_TIME);
-         if(v > 0)
-         {
-            weightedSum += p * v;
-            totalVol += v;
-            if(firstDt == 0 || dt < firstDt) firstDt = dt;
-         }
-      }
-   }
-
-   if(totalVol > 0.0)
-   {
-      entryPrice = weightedSum / totalVol;
-      if(firstDt > 0) entryDt = firstDt;
-   }
-}
-
-void SendCommandAck(const string id, const bool ok, const ulong oTk, const ulong pTk, const uint rc, const string msg) {
-   string u = InpEndpointUrl + "/api/mt5-sync/" + InpChannelId + "/commands/" + id + "/ack";
-   string h = "Content-Type: application/json\r\nX-Sync-Token: " + InpToken + "\r\n";
-   string m = msg; StringReplace(m, "\\", "/"); StringReplace(m, "\"", "'");
-   string p = "{\"ok\":" + (ok ? "true" : "false") + ",\"orderTicket\":\"" + (oTk > 0 ? IntegerToString((long)oTk) : "") + "\",\"positionTicket\":\"" + (pTk > 0 ? IntegerToString((long)pTk) : "") + "\",\"retcode\":" + IntegerToString((int)rc) + ",\"message\":\"" + m + "\"}";
-   char post[], res[]; string rH = "";
-   int len = StringToCharArray(p, post, 0, WHOLE_ARRAY, CP_UTF8); if(len > 0) ArrayResize(post, len - 1);
-   WebRequest("POST", u, h, 3000, post, res, rH);
-}
-bool ClosePosTk(const ulong tk, uint &rc, string &msg) {
-   if(!PositionSelectByTicket(tk)) { rc = 10013; msg = "Nao encontrada"; return false; }
-   string sym = PositionGetString(POSITION_SYMBOL); double vol = PositionGetDouble(POSITION_VOLUME);
-   ENUM_POSITION_TYPE pt = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE); long mg = PositionGetInteger(POSITION_MAGIC);
-   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-   MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s);
-   r.action = TRADE_ACTION_DEAL; r.position = tk; r.symbol = sym; r.volume = vol; r.magic = mg; r.deviation = 50; r.type_filling = ORDER_FILLING_RETURN;
-   if(pt == POSITION_TYPE_BUY) { r.type = ORDER_TYPE_SELL; r.price = NormalizeDouble(SymbolInfoDouble(sym, SYMBOL_BID), dg); }
-   else { r.type = ORDER_TYPE_BUY; r.price = NormalizeDouble(SymbolInfoDouble(sym, SYMBOL_ASK), dg); }
-   bool ok = OrderSend(r, s);
-   if(!ok || (s.retcode != TRADE_RETCODE_DONE && s.retcode != TRADE_RETCODE_PLACED && s.retcode != TRADE_RETCODE_DONE_PARTIAL)) { r.type_filling = ORDER_FILLING_IOC; ZeroMemory(s); ok = OrderSend(r, s); }
-   rc = s.retcode; msg = s.comment;
-   Print("PainelSync [CMD] Fechar #" + IntegerToString((long)tk) + " -> retcode=" + IntegerToString((int)rc) + " (" + msg + ")");
-   return (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
-}
-void ExecuteRemoteCommand(const string obj) {
-   string id = ExtractJsonString(obj, "id"), act = ExtractJsonString(obj, "action"), sym = ExtractJsonString(obj, "symbol"), side = ExtractJsonString(obj, "side");
-   string mgS = ExtractJsonString(obj, "magicNumber"), ptS = ExtractJsonString(obj, "positionTicket"), otS = ExtractJsonString(obj, "orderTicket");
-   string vS = ExtractJsonString(obj, "volume"), pS = ExtractJsonString(obj, "price"), slS = ExtractJsonString(obj, "sl"), tpS = ExtractJsonString(obj, "tp");
-   long tMg = (mgS != "") ? StringToInteger(mgS) : -1;
-   ulong tPos = (ptS != "") ? (ulong)StringToInteger(ptS) : 0, tOrd = (otS != "") ? (ulong)StringToInteger(otS) : 0;
-   double vol = (vS != "") ? StringToDouble(vS) : 0.0, prc = (pS != "") ? StringToDouble(pS) : 0.0;
-   double sl = (slS != "") ? StringToDouble(slS) : 0.0, tp = (tpS != "") ? StringToDouble(tpS) : 0.0;
-   if(id == "" || act == "") return;
-   Print("PainelSync [CMD] Recebido: " + act + " | Magic: " + IntegerToString((int)tMg) + " | Simbolo: " + sym);
-   if(tMg == 0 && !InpIncludeManual && (act == "CLOSE_MAGIC" || act == "CANCEL_ORDERS")) { SendCommandAck(id, false, 0, 0, 10013, "Magic 0 desabilitado"); return; }
-   if(act == "CLOSE_MAGIC") {
-      if(tPos > 0) { uint rc = 0; string m = ""; bool ok = ClosePosTk(tPos, rc, m); SendCommandAck(id, ok, 0, tPos, rc, ok ? "Zerada" : m); return; }
-      ulong tks[];
-      for(int i = PositionsTotal() - 1; i >= 0; i--) { ulong tk = PositionGetTicket(i); if(tk == 0) continue; long pm = PositionGetInteger(POSITION_MAGIC); if(tMg >= 0 && pm != tMg) continue; if(tMg < 0 && pm == 0 && !InpIncludeManual) continue; if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue; int n = ArraySize(tks); ArrayResize(tks, n + 1); tks[n] = tk; }
-      int c = 0, fail = 0; uint lrc = 10009; string lm = "Nenhuma posicao";
-      for(int k = 0; k < ArraySize(tks); k++) { if(ClosePosTk(tks[k], lrc, lm)) c++; else fail++; }
-      SendCommandAck(id, fail == 0, 0, 0, lrc, fail > 0 ? ("Zeradas: " + IntegerToString(c) + " | Falhas: " + IntegerToString(fail)) : (c > 0 ? ("Zeradas: " + IntegerToString(c)) : lm)); return;
-   }
-   if(act == "CANCEL_ORDERS") {
-      ulong oks[]; int totOrd = OrdersTotal();
-      for(int i = totOrd - 1; i >= 0; i--) { ulong ot = OrderGetTicket(i); if(ot == 0 || !OrderSelect(ot)) continue; long om = OrderGetInteger(ORDER_MAGIC); if(tMg >= 0 && om != tMg) continue; if(tMg < 0 && om == 0 && !InpIncludeManual) continue; if(sym != "" && OrderGetString(ORDER_SYMBOL) != sym) continue; int n = ArraySize(oks); ArrayResize(oks, n + 1); oks[n] = ot; }
-      int c = 0, fail = 0; uint lrc = 10009; string lm = "Nenhuma ordem";
-      for(int k = 0; k < ArraySize(oks); k++) { MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_REMOVE; r.order = oks[k]; bool okR = OrderSend(r, s); lrc = s.retcode; lm = s.comment; if(okR && (lrc == TRADE_RETCODE_DONE || lrc == TRADE_RETCODE_PLACED)) c++; else fail++; }
-      SendCommandAck(id, fail == 0, 0, 0, lrc, fail > 0 ? ("Canceladas: " + IntegerToString(c) + " | Falhas: " + IntegerToString(fail)) : (c > 0 ? ("Canceladas: " + IntegerToString(c)) : lm)); return;
-   }
-   if(act == "CLOSE_ALL") {
-      ulong ap[]; for(int i = PositionsTotal() - 1; i >= 0; i--) { ulong tk = PositionGetTicket(i); if(tk == 0) continue; long pm = PositionGetInteger(POSITION_MAGIC); if(tMg >= 0 && pm != tMg) continue; if(tMg < 0 && pm == 0 && !InpIncludeManual) continue; if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue; int n = ArraySize(ap); ArrayResize(ap, n + 1); ap[n] = tk; }
-      int c = 0, failP = 0; uint rc = 10009; string m = ""; for(int k = 0; k < ArraySize(ap); k++) { if(ClosePosTk(ap[k], rc, m)) c++; else failP++; }
-      ulong ao[]; for(int i = OrdersTotal() - 1; i >= 0; i--) { ulong ot = OrderGetTicket(i); if(ot == 0 || !OrderSelect(ot)) continue; long om = OrderGetInteger(ORDER_MAGIC); if(tMg >= 0 && om != tMg) continue; if(tMg < 0 && om == 0 && !InpIncludeManual) continue; if(sym != "" && OrderGetString(ORDER_SYMBOL) != sym) continue; int n = ArraySize(ao); ArrayResize(ao, n + 1); ao[n] = ot; }
-      int ca = 0, failO = 0; for(int k = 0; k < ArraySize(ao); k++) { MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_REMOVE; r.order = ao[k]; bool okR = OrderSend(r, s); if(okR && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED)) ca++; else { failO++; rc = s.retcode; m = s.comment; } }
-      bool okAll = (failP == 0 && failO == 0);
-      SendCommandAck(id, okAll, 0, 0, okAll ? 10009 : rc, "Zerado: " + IntegerToString(c) + " pos, " + IntegerToString(ca) + " ord" + (okAll ? "" : (" | Falhas: " + IntegerToString(failP + failO)))); return;
-   }
-   if(act == "MODIFY_SL_TP") {
-      if(tPos > 0 && PositionSelectByTicket(tPos)) { string pSym = PositionGetString(POSITION_SYMBOL); int dg = (int)SymbolInfoInteger(pSym, SYMBOL_DIGITS); MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_SLTP; r.position = tPos; r.symbol = pSym; r.sl = (sl > 0.0) ? NormalizeDouble(sl, dg) : 0.0; r.tp = (tp > 0.0) ? NormalizeDouble(tp, dg) : 0.0; bool ok = OrderSend(r, s); bool done = (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED)); SendCommandAck(id, done, 0, tPos, s.retcode, done ? "SL/TP atualizado" : s.comment); return; }
-      if(tOrd > 0 && OrderSelect(tOrd)) { string oSym = OrderGetString(ORDER_SYMBOL); int dg = (int)SymbolInfoInteger(oSym, SYMBOL_DIGITS); MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_MODIFY; r.order = tOrd; r.price = (prc > 0.0) ? NormalizeDouble(prc, dg) : OrderGetDouble(ORDER_PRICE_OPEN); r.sl = (sl > 0.0) ? NormalizeDouble(sl, dg) : 0.0; r.tp = (tp > 0.0) ? NormalizeDouble(tp, dg) : 0.0; bool ok = OrderSend(r, s); bool done = (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED)); SendCommandAck(id, done, tOrd, 0, s.retcode, done ? "Ordem modificada" : s.comment); return; }
-      SendCommandAck(id, false, tOrd, tPos, 10013, "Nao encontrada"); return;
-   }
-   if(act == "OPEN_ORDER") {
-      if(sym == "" || vol <= 0.0) { SendCommandAck(id, false, 0, 0, 10013, "Invalidos"); return; }
-      SymbolSelect(sym, true); MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-      r.symbol = sym; r.volume = vol; r.magic = (tMg >= 0) ? tMg : 0; r.deviation = 50; r.type_filling = ORDER_FILLING_RETURN;
-      if(sl > 0.0) r.sl = NormalizeDouble(sl, dg); if(tp > 0.0) r.tp = NormalizeDouble(tp, dg);
-      if(prc <= 0.0) { r.action = TRADE_ACTION_DEAL; r.type = (side == "VENDA") ? ORDER_TYPE_SELL : ORDER_TYPE_BUY; r.price = NormalizeDouble(SymbolInfoDouble(sym, (side == "VENDA") ? SYMBOL_BID : SYMBOL_ASK), dg); }
-      else { r.action = TRADE_ACTION_PENDING; r.type = (side == "VENDA") ? ORDER_TYPE_SELL_LIMIT : ORDER_TYPE_BUY_LIMIT; r.price = NormalizeDouble(prc, dg); }
-      bool sent = OrderSend(r, s); bool ok = (sent && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
-      SendCommandAck(id, ok, s.order, s.deal, s.retcode, ok ? "Enviada" : s.comment);
-   }
-}
-
 string g_tempSyms[];
 int g_tempSymIdle[];
 
@@ -661,35 +462,6 @@ void CleanupTempSymbols(const string keepSym, const int minIdleCycles)
          }
       }
    }
-}
-int FindJsonClosingDelim(const string src, const int startIdx, const ushort openCh, const ushort closeCh)
-{
-   int len = StringLen(src);
-   if(startIdx < 0 || startIdx >= len || StringGetCharacter(src, startIdx) != openCh)
-      return -1;
-   int depth = 0;
-   bool inString = false;
-   bool escaped = false;
-   for(int i = startIdx; i < len; i++)
-   {
-      ushort ch = StringGetCharacter(src, i);
-      if(inString)
-      {
-         if(escaped) { escaped = false; continue; }
-         if(ch == '\\') { escaped = true; continue; }
-         if(ch == '"') { inString = false; }
-         continue;
-      }
-      if(ch == '"') { inString = true; continue; }
-      if(ch == openCh) depth++;
-      else if(ch == closeCh)
-      {
-         depth--;
-         if(depth == 0) return i;
-      }
-   }
-   return -1;
-}
 
 void FetchPendingRequest()
 {
@@ -1097,26 +869,6 @@ void SendTicksData(const string symbol, const string requestId, const string tar
    Print("PainelSync [TICKS] ", symbol, " (", useDate, " ", startClock, "-", endClock, ") -> brutos=", total, " | enviados=", emitted, " | HTTP=", httpCode, " | err=", GetLastError());
 }
 
-int SendToTicksEndpoint(const string jsonPayload)
-{
-   string url = InpEndpointUrl;
-   int apiPos = StringFind(url, "/api/mt5-sync/");
-   if(apiPos > 0)
-      url = StringSubstr(url, 0, apiPos) + "/api/mt5-sync/" + InpChannelId + "/ticks";
-   else
-      url = url + "/api/mt5-sync/" + InpChannelId + "/ticks";
-   char post[], result[];
-   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + InpToken + "\r\n";
-   string resHeaders;
-   ResetLastError();
-   int len = StringToCharArray(jsonPayload, post, 0, StringLen(jsonPayload), CP_UTF8);
-   if(len > 0 && post[len - 1] == 0) ArrayResize(post, len - 1);
-   int code = WebRequest("POST", url, headers, 15000, post, result, resHeaders);
-   string respPreview = (ArraySize(result) > 0) ? StringSubstr(CharArrayToString(result, 0, -1, CP_UTF8), 0, 140) : "(vazio)";
-   if(InpLogCandleRequests || InpDebug) Print("PainelSync [TICKS POST] URL=", url, " | bytes=", ArraySize(post), " | HTTP=", code, " | err=", GetLastError(), " | resp=", respPreview);
-   return code;
-}
-
 void SendCandlesData(const string symbol, const ENUM_TIMEFRAMES period, const string requestId, const int barsCount, const bool isDelta = false, const string targetDate = "")
 {
    uint t0 = GetTickCount();
@@ -1206,7 +958,399 @@ void SendCandlesData(const string symbol, const ENUM_TIMEFRAMES period, const st
 
 //+------------------------------------------------------------------+
 //| Verifica se o ativo deve entrar no catÃ¡logo do painel            |
-//+------------------------------------------------------------------+
+
+// <<< END FeedDelta.mqh
+// >>> BEGIN Telemetry.mqh
+// >>> BEGIN Config.mqh
+
+// <<< END Config.mqh
+// >>> BEGIN HttpClient.mqh
+
+// <<< END HttpClient.mqh
+
+void LogAccountStateChanges()
+{
+   ulong currPosT[]; string currPosD[];
+   int pTot = PositionsTotal();
+   for(int i = 0; i < pTot; i++)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      long mg = PositionGetInteger(POSITION_MAGIC);
+      if(mg == 0 && !InpIncludeManual) continue;
+      string sym = PositionGetString(POSITION_SYMBOL);
+      int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      string side = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "COMPRA" : "VENDA";
+      string desc = side + " " + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) + "x " + sym + " @ " + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), dg) + " (Magic #" + IntegerToString(mg) + ")";
+      int n = ArraySize(currPosT); ArrayResize(currPosT, n + 1); ArrayResize(currPosD, n + 1);
+      currPosT[n] = tk; currPosD[n] = desc;
+      if(g_stateInitialized && InpLogPositions)
+      {
+         bool found = false;
+         for(int k = 0; k < ArraySize(g_prevPosTickets); k++) if(g_prevPosTickets[k] == tk) { found = true; break; }
+         if(!found) Print("PainelSync [POSICOES] Aberta: ", desc);
+      }
+   }
+   if(g_stateInitialized && InpLogPositions)
+   {
+      for(int k = 0; k < ArraySize(g_prevPosTickets); k++)
+      {
+         bool stillOpen = false;
+         for(int j = 0; j < ArraySize(currPosT); j++) if(currPosT[j] == g_prevPosTickets[k]) { stillOpen = true; break; }
+         if(!stillOpen) Print("PainelSync [POSICOES] Encerrada: ", g_prevPosDesc[k]);
+      }
+   }
+   ArrayFree(g_prevPosTickets); ArrayFree(g_prevPosDesc); if(ArraySize(currPosT) > 0) { ArrayCopy(g_prevPosTickets, currPosT); ArrayCopy(g_prevPosDesc, currPosD); }
+
+   ulong currOrdT[]; string currOrdD[];
+   int oTot = OrdersTotal();
+   for(int i = 0; i < oTot; i++)
+   {
+      ulong tk = OrderGetTicket(i);
+      if(tk == 0) continue;
+      long mg = OrderGetInteger(ORDER_MAGIC);
+      if(mg == 0 && !InpIncludeManual) continue;
+      string sym = OrderGetString(ORDER_SYMBOL);
+      int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      string desc = EnumToString((ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE)) + " " + DoubleToString(OrderGetDouble(ORDER_VOLUME_CURRENT), 2) + "x " + sym + " @ " + DoubleToString(OrderGetDouble(ORDER_PRICE_OPEN), dg) + " (Magic #" + IntegerToString(mg) + ")";
+      int n = ArraySize(currOrdT); ArrayResize(currOrdT, n + 1); ArrayResize(currOrdD, n + 1);
+      currOrdT[n] = tk; currOrdD[n] = desc;
+      if(g_stateInitialized && InpLogOrders)
+      {
+         bool found = false;
+         for(int k = 0; k < ArraySize(g_prevOrdTickets); k++) if(g_prevOrdTickets[k] == tk) { found = true; break; }
+         if(!found) Print("PainelSync [ORDENS] Criada: ", desc);
+      }
+   }
+   if(g_stateInitialized && InpLogOrders)
+   {
+      for(int k = 0; k < ArraySize(g_prevOrdTickets); k++)
+      {
+         bool stillExists = false;
+         for(int j = 0; j < ArraySize(currOrdT); j++) if(currOrdT[j] == g_prevOrdTickets[k]) { stillExists = true; break; }
+         if(!stillExists) Print("PainelSync [ORDENS] Removida/Cancelada: ", g_prevOrdDesc[k]);
+      }
+   }
+   ArrayFree(g_prevOrdTickets); ArrayFree(g_prevOrdDesc); if(ArraySize(currOrdT) > 0) { ArrayCopy(g_prevOrdTickets, currOrdT); ArrayCopy(g_prevOrdDesc, currOrdD); }
+   g_stateInitialized = true;
+}
+
+void SendAccountAndRobotsTelemetry()
+{
+   RobotSummary robots[];
+   int robotCount = 0;
+
+   int posTotal = PositionsTotal();
+   for(int i = 0; i < posTotal; i++)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) continue;
+
+      long magic = PositionGetInteger(POSITION_MAGIC);
+      if(magic == 0 && !InpIncludeManual) continue;
+
+      string symbol  = PositionGetString(POSITION_SYMBOL);
+      string comment = PositionGetString(POSITION_COMMENT);
+      int idx = EnsureRobotEntry(robots, robotCount, magic, symbol, comment);
+
+      long posType     = PositionGetInteger(POSITION_TYPE);
+      string side      = (posType == POSITION_TYPE_BUY) ? "COMPRA" : "VENDA";
+      double volume    = PositionGetDouble(POSITION_VOLUME);
+      double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+      double currPrice = PositionGetDouble(POSITION_PRICE_CURRENT);
+      double sl        = PositionGetDouble(POSITION_SL);
+      double tp        = PositionGetDouble(POSITION_TP);
+      double profit    = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      datetime openDt  = (datetime)PositionGetInteger(POSITION_TIME);
+      int digits       = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+      double point     = SymbolInfoDouble(symbol, SYMBOL_POINT);
+      double ptsOpen   = (point > 0) ? ((posType == POSITION_TYPE_BUY ? (currPrice - openPrice) : (openPrice - currPrice)) / point) : 0.0;
+
+      robots[idx].floatingPnl += profit;
+
+      if(!robots[idx].hasPosition)
+      {
+         robots[idx].hasPosition = true;
+         robots[idx].posJson = "{"
+            + "\"id\":\"" + IntegerToString((long)ticket) + "\""
+            + ",\"robotId\":\"" + robots[idx].robotId + "\""
+            + ",\"robotName\":\"" + EscapeJson(robots[idx].name) + "\""
+            + ",\"magicNumber\":" + IntegerToString(magic)
+            + ",\"symbol\":\"" + symbol + "\""
+            + ",\"side\":\"" + side + "\""
+            + ",\"volume\":" + DoubleToString(volume, 2)
+            + ",\"entryPrice\":" + DoubleToString(openPrice, digits)
+            + ",\"currentPrice\":" + DoubleToString(currPrice, digits)
+            + ",\"sl\":" + DoubleToString(sl, digits)
+            + ",\"tp\":" + DoubleToString(tp, digits)
+            + ",\"floatingPnlBrl\":" + DoubleToString(profit, 2)
+            + ",\"openTime\":\"" + TimeToString(openDt, TIME_DATE|TIME_MINUTES) + "\""
+            + ",\"pointsOpen\":" + DoubleToString(ptsOpen, 1)
+            + "}";
+      }
+   }
+
+   int ordTotal = OrdersTotal();
+   for(int i = 0; i < ordTotal; i++)
+   {
+      ulong orderTicket = OrderGetTicket(i);
+      if(orderTicket == 0) continue;
+
+      long magic = OrderGetInteger(ORDER_MAGIC);
+      if(magic == 0 && !InpIncludeManual) continue;
+
+      string symbol  = OrderGetString(ORDER_SYMBOL);
+      string comment = OrderGetString(ORDER_COMMENT);
+      int idx = EnsureRobotEntry(robots, robotCount, magic, symbol, comment);
+
+      long ordType     = OrderGetInteger(ORDER_TYPE);
+      string side      = (ordType == ORDER_TYPE_BUY_LIMIT || ordType == ORDER_TYPE_BUY_STOP || ordType == ORDER_TYPE_BUY_STOP_LIMIT) ? "COMPRA" : "VENDA";
+      string typeLabel = "ORDEM";
+      if(ordType == ORDER_TYPE_BUY_LIMIT)       typeLabel = "BUY LIMIT";
+      else if(ordType == ORDER_TYPE_SELL_LIMIT) typeLabel = "SELL LIMIT";
+      else if(ordType == ORDER_TYPE_BUY_STOP)   typeLabel = "BUY STOP";
+      else if(ordType == ORDER_TYPE_SELL_STOP)  typeLabel = "SELL STOP";
+
+      double volume    = OrderGetDouble(ORDER_VOLUME_CURRENT);
+      double ordPrice  = OrderGetDouble(ORDER_PRICE_OPEN);
+      double sl        = OrderGetDouble(ORDER_SL);
+      double tp        = OrderGetDouble(ORDER_TP);
+      int digits       = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+
+      string ordObj = "{"
+         + "\"id\":\"" + IntegerToString((long)orderTicket) + "\""
+         + ",\"robotId\":\"" + robots[idx].robotId + "\""
+         + ",\"robotName\":\"" + EscapeJson(robots[idx].name) + "\""
+         + ",\"magicNumber\":" + IntegerToString(magic)
+         + ",\"symbol\":\"" + symbol + "\""
+         + ",\"side\":\"" + side + "\""
+         + ",\"orderType\":\"" + typeLabel + "\""
+         + ",\"volume\":" + DoubleToString(volume, 2)
+         + ",\"price\":" + DoubleToString(ordPrice, digits)
+         + ",\"sl\":" + DoubleToString(sl, digits)
+         + ",\"tp\":" + DoubleToString(tp, digits)
+         + "}";
+
+      if(robots[idx].ordersCount > 0)
+         robots[idx].ordersJson += ",";
+      robots[idx].ordersJson += ordObj;
+      robots[idx].ordersCount++;
+   }
+
+   MqlDateTime dtNow;
+   TimeToStruct(TimeCurrent(), dtNow);
+   dtNow.hour = 0; dtNow.min = 0; dtNow.sec = 0;
+   datetime startOfDay = StructToTime(dtNow);
+   double totalDailyPnl = 0.0;
+
+   if(HistorySelect(startOfDay, TimeCurrent()))
+   {
+      int dealsTotal = HistoryDealsTotal();
+      for(int i = 0; i < dealsTotal; i++)
+      {
+         ulong dealTicket = HistoryDealGetTicket(i);
+         if(dealTicket == 0) continue;
+
+         long entryType = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
+         if(entryType != DEAL_ENTRY_OUT && entryType != DEAL_ENTRY_OUT_BY)
+            continue;
+
+         long dealType = HistoryDealGetInteger(dealTicket, DEAL_TYPE);
+         if(dealType != DEAL_TYPE_BUY && dealType != DEAL_TYPE_SELL)
+            continue;
+
+         long magic = HistoryDealGetInteger(dealTicket, DEAL_MAGIC);
+         if(magic == 0 && !InpIncludeManual) continue;
+
+         string symbol  = HistoryDealGetString(dealTicket, DEAL_SYMBOL);
+         string comment = HistoryDealGetString(dealTicket, DEAL_COMMENT);
+         int idx = EnsureRobotEntry(robots, robotCount, magic, symbol, comment);
+
+         string side      = (dealType == DEAL_TYPE_SELL) ? "COMPRA" : "VENDA";
+         double volume    = HistoryDealGetDouble(dealTicket, DEAL_VOLUME);
+         double exitPrice = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
+         double pnl       = HistoryDealGetDouble(dealTicket, DEAL_PROFIT)
+                          + HistoryDealGetDouble(dealTicket, DEAL_SWAP)
+                          + HistoryDealGetDouble(dealTicket, DEAL_COMMISSION);
+         datetime exitDt  = (datetime)HistoryDealGetInteger(dealTicket, DEAL_TIME);
+         int digits       = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+
+         long posId = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
+         double entryPrice = exitPrice;
+         datetime entryDt  = exitDt;
+         FindEntryDealInfo(posId, dealTicket, entryPrice, entryDt);
+
+         double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
+         double pts   = (point > 0) ? ((side == "COMPRA" ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / point) : 0.0;
+
+         robots[idx].realizedPnl += pnl;
+         totalDailyPnl += pnl;
+
+         string tradeObj = "{"
+            + "\"id\":\"" + IntegerToString((long)dealTicket) + "\""
+            + ",\"robotId\":\"" + robots[idx].robotId + "\""
+            + ",\"robotName\":\"" + EscapeJson(robots[idx].name) + "\""
+            + ",\"magicNumber\":" + IntegerToString(magic)
+            + ",\"symbol\":\"" + symbol + "\""
+            + ",\"side\":\"" + side + "\""
+            + ",\"entryDate\":\"" + TimeToString(entryDt, TIME_DATE) + "\""
+            + ",\"exitDate\":\"" + TimeToString(exitDt, TIME_DATE) + "\""
+            + ",\"entryTime\":\"" + TimeToString(entryDt, TIME_MINUTES|TIME_SECONDS) + "\""
+            + ",\"exitTime\":\"" + TimeToString(exitDt, TIME_MINUTES|TIME_SECONDS) + "\""
+            + ",\"entryPrice\":" + DoubleToString(entryPrice, digits)
+            + ",\"exitPrice\":" + DoubleToString(exitPrice, digits)
+            + ",\"volume\":" + DoubleToString(volume, 2)
+            + ",\"points\":" + DoubleToString(pts, 1)
+            + ",\"pnlBrl\":" + DoubleToString(pnl, 2)
+            + ",\"reason\":\"" + EscapeJson(comment != "" ? comment : "Fechamento MT5") + "\""
+            + "}";
+
+         if(robots[idx].tradesCount > 0)
+            robots[idx].tradesJson += ",";
+         robots[idx].tradesJson += tradeObj;
+         robots[idx].tradesCount++;
+      }
+   }
+
+//'@
+//Set-Content -Path "Painel_Sync.mq5" -Value $parte1 -Encoding UTF8
+//Write-Host "Parte 1 gravada com sucesso!" -ForegroundColor Green
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+   long login       = AccountInfoInteger(ACCOUNT_LOGIN);
+   string server    = AccountInfoString(ACCOUNT_SERVER);
+   string broker    = AccountInfoString(ACCOUNT_COMPANY);
+   string modeStr   = (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL) ? "REAL" : "DEMO";
+   long marginModeVal = AccountInfoInteger(ACCOUNT_MARGIN_MODE); string marginModeStr = (marginModeVal == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING || marginModeVal == 2) ? "HEDGE" : "NETTING";
+   double balance   = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity    = AccountInfoDouble(ACCOUNT_EQUITY);
+   double margin    = AccountInfoDouble(ACCOUNT_MARGIN);
+   double freeMarg  = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   double totalFloat = equity - balance;
+
+   string json = "{";
+   json += "\"account\":{";
+   json += "\"login\":\"" + IntegerToString(login) + "\"";
+   json += ",\"server\":\"" + EscapeJson(server) + "\"";
+   json += ",\"broker\":\"" + EscapeJson(broker) + "\"";
+   json += ",\"mode\":\"" + modeStr + "\"";
+   json += ",\"marginMode\":\"" + marginModeStr + "\"";
+   json += ",\"balance\":" + DoubleToString(balance, 2);
+   json += ",\"equity\":" + DoubleToString(equity, 2);
+   json += ",\"margin\":" + DoubleToString(margin, 2);
+   json += ",\"freeMargin\":" + DoubleToString(freeMarg, 2);
+   json += ",\"dailyPnlBrl\":" + DoubleToString(totalDailyPnl + totalFloat, 2);
+   json += "}";
+
+   json += ",\"robots\":[";
+   string nowStr = TimeToString(TimeCurrent(), TIME_DATE|TIME_MINUTES|TIME_SECONDS);
+
+   for(int i = 0; i < robotCount; i++)
+   {
+      if(i > 0) json += ",";
+      double botDaily = robots[i].realizedPnl + robots[i].floatingPnl;
+      string statusStr = robots[i].hasPosition ? "Posicionado" : "Monitorando";
+
+      json += "{";
+      json += "\"robotId\":\"" + robots[i].robotId + "\"";
+      json += ",\"robotName\":\"" + EscapeJson(robots[i].name) + "\"";
+      json += ",\"name\":\"" + EscapeJson(robots[i].name) + "\"";
+      json += ",\"magicNumber\":" + IntegerToString(robots[i].magic);
+      json += ",\"symbol\":\"" + robots[i].symbol + "\"";
+      ENUM_TIMEFRAMES robotTf = (_Period != PERIOD_CURRENT) ? _Period : InpDefaultTimeframe;
+      json += ",\"timeframe\":\"" + TimeframeToShortString(robotTf) + "\"";
+      json += ",\"status\":\"" + statusStr + "\"";
+      json += ",\"lastUpdate\":\"" + nowStr + "\"";
+      json += ",\"position\":" + (robots[i].hasPosition ? robots[i].posJson : "null");
+      json += ",\"pendingOrders\":[" + robots[i].ordersJson + "]";
+      json += ",\"candles\":[]";
+      json += ",\"trades\":[" + robots[i].tradesJson + "]";
+      json += ",\"realizedPnlBrl\":" + DoubleToString(robots[i].realizedPnl, 2);
+      json += ",\"floatingPnlBrl\":" + DoubleToString(robots[i].floatingPnl, 2);
+      json += ",\"dailyPnlBrl\":" + DoubleToString(botDaily, 2);
+      json += "}";
+   }
+   json += "]}";
+
+   if(InpDebug)
+      Print("PainelSync [DEBUG] Telemetria: ", json);
+
+   SendToServer(json);
+}
+
+int EnsureRobotEntry(RobotSummary &robots[], int &count, const long magic, const string symbol, const string comment)
+{
+   string rId = "mt5_magic_" + IntegerToString(magic);
+   for(int i = 0; i < count; i++)
+   {
+      if(robots[i].robotId == rId)
+      {
+         if(robots[i].symbol == "" && symbol != "")
+            robots[i].symbol = symbol;
+         return i;
+      }
+   }
+
+   ArrayResize(robots, count + 1);
+   robots[count].magic       = magic;
+   robots[count].robotId     = rId;
+   robots[count].symbol      = symbol;
+   robots[count].hasPosition = false;
+   robots[count].posJson     = "null";
+   robots[count].ordersJson  = "";
+   robots[count].ordersCount = 0;
+   robots[count].tradesJson  = "";
+   robots[count].tradesCount = 0;
+   robots[count].realizedPnl = 0.0;
+   robots[count].floatingPnl = 0.0;
+
+   if(magic == 0)
+      robots[count].name = "Operacao Manual";
+   else if(comment != "" && StringFind(comment, "[") != 0)
+      robots[count].name = comment + " (#" + IntegerToString(magic) + ")";
+   else
+      robots[count].name = "Robo #" + IntegerToString(magic);
+
+   count++;
+   return count - 1;
+}
+
+void FindEntryDealInfo(const long posId, const ulong outTicket, double &entryPrice, datetime &entryDt)
+{
+   if(posId <= 0) return;
+   int total = HistoryDealsTotal();
+   double weightedSum = 0.0;
+   double totalVol = 0.0;
+   datetime firstDt = 0;
+
+   for(int i = 0; i < total; i++)
+   {
+      ulong t = HistoryDealGetTicket(i);
+      if(t == 0 || t == outTicket) continue;
+      if(HistoryDealGetInteger(t, DEAL_POSITION_ID) == posId &&
+         HistoryDealGetInteger(t, DEAL_ENTRY) == DEAL_ENTRY_IN)
+      {
+         double v = HistoryDealGetDouble(t, DEAL_VOLUME);
+         double p = HistoryDealGetDouble(t, DEAL_PRICE);
+         datetime dt = (datetime)HistoryDealGetInteger(t, DEAL_TIME);
+         if(v > 0)
+         {
+            weightedSum += p * v;
+            totalVol += v;
+            if(firstDt == 0 || dt < firstDt) firstDt = dt;
+         }
+      }
+   }
+
+   if(totalVol > 0.0)
+   {
+      entryPrice = weightedSum / totalVol;
+      if(firstDt > 0) entryDt = firstDt;
+   }
+}
+
 bool IsRelevantSymbol(const string name)
 {
    int len = StringLen(name);
@@ -1448,100 +1592,43 @@ void SyncHistoricalTrades(const int daysBack)
    Print("PainelSync: Importacao historica concluida (", totalImported, " operacoes processadas).");
 }
 
-void SendToServer(const string jsonPayload)
+// <<< END Telemetry.mqh
+
+void OnStart()
 {
-   string url = InpEndpointUrl + "/api/mt5-sync/" + InpChannelId;
-   string headers = "Content-Type: application/json\r\nX-Sync-Token: " + InpToken + "\r\n";
+   Print("PainelSync Service v2.04: Iniciando monitoramento em segundo plano no canal ", InpChannelId, "...");
 
-   char data[];
-   int len = StringToCharArray(jsonPayload, data, 0, WHOLE_ARRAY, CP_UTF8);
-   if(len > 0) ArrayResize(data, len - 1);
+   g_lastSymbolsReport = TimeCurrent();
+   SendSymbolsReport();
+   if(InpHistoryBackfillDays > 0)
+      SyncHistoricalTrades(InpHistoryBackfillDays);
+   SendAccountAndRobotsTelemetry();
 
-   char result[];
-   string resultHeaders = "";
-
-   ResetLastError();
-   int res = WebRequest("POST", url, headers, 3000, data, result, resultHeaders);
-   if(res == -1)
+   while(!IsStopped())
    {
-      Print("PainelSync: Erro WebRequest (", GetLastError(), "). Libere ", InpEndpointUrl, " em Ferramentas > Opcoes > Expert Advisors.");
+      int waitMs = MathMax(1, InpSyncIntervalSec) * 1000;
+      int fastStep = (InpFastFeedMs > 0) ? MathMax(100, InpFastFeedMs) : 200;
+      for(int elapsed = 0; elapsed < waitMs && !IsStopped(); elapsed += fastStep)
+      {
+         Sleep(fastStep);
+         if(IsStopped()) break;
+         if(InpFastFeedMs > 0 && g_focusSymbol != "" && g_focusTimeframe != "")
+            SendFastFocusDelta(g_focusSymbol, g_focusTimeframe);
+      }
+      if(IsStopped()) break;
+
+      if(!g_historySynced && InpHistoryBackfillDays > 0 && TimeCurrent() - g_lastHistoryRetry >= 30) { g_lastHistoryRetry = TimeCurrent(); SyncHistoricalTrades(InpHistoryBackfillDays); }
+      LogAccountStateChanges();
+      FetchPendingRequest();
+      SendAccountAndRobotsTelemetry();
+
+      if(TimeCurrent() - g_lastSymbolsReport >= 60)
+      {
+         g_lastSymbolsReport = TimeCurrent();
+         SendSymbolsReport();
+      }
    }
-   else if(InpLogServer)
-   {
-      Print("PainelSync [HTTP] POST telemetria -> status=", res, " (", ArraySize(data), " bytes)");
-   }
-   if(res >= 400)
-   {
-      Print("PainelSync: HTTP ", res, " -> ", CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8));
-   }
+   CleanupTempSymbols("", 0);
+   Print("PainelSync Service: Monitoramento encerrado.");
 }
-
-string EscapeJson(string s)
-{
-   StringReplace(s, "\\", "\\\\");
-   StringReplace(s, "\"", "\\\"");
-   StringReplace(s, "\r", " ");
-   StringReplace(s, "\n", " ");
-   return s;
-}
-
-string ExtractJsonString(const string json, const string key)
-{
-   string pattern = "\"" + key + "\"";
-   int pos = StringFind(json, pattern);
-   if(pos == -1) return "";
-   int start = pos + StringLen(pattern);
-   int len = StringLen(json);
-   while(start < len && StringGetCharacter(json, start) != ':') start++;
-   start++;
-   while(start < len && (StringGetCharacter(json, start) == ' ' || StringGetCharacter(json, start) == '"')) start++;
-   int end = start;
-   while(end < len && StringGetCharacter(json, end) != '"' && StringGetCharacter(json, end) != ',' && StringGetCharacter(json, end) != '}') end++;
-   return StringSubstr(json, start, end - start);
-}
-
-ENUM_TIMEFRAMES StringToTimeframe(string tf)
-{
-   StringToUpper(tf);
-   if(tf == "M1")  return PERIOD_M1;
-   if(tf == "M2")  return PERIOD_M2;
-   if(tf == "M3")  return PERIOD_M3;
-   if(tf == "M5")  return PERIOD_M5;
-   if(tf == "M15") return PERIOD_M15;
-   if(tf == "M30") return PERIOD_M30;
-   if(tf == "H1")  return PERIOD_H1;
-   if(tf == "H4")  return PERIOD_H4;
-   if(tf == "D1" || tf == "D")   return PERIOD_D1;
-   if(tf == "W1" || tf == "W")   return PERIOD_W1;
-   if(tf == "MN1" || tf == "M")  return PERIOD_MN1;
-   return PERIOD_M5;
-}
-
-string TimeframeToShortString(ENUM_TIMEFRAMES period)
-{
-   switch(period)
-   {
-      case PERIOD_CURRENT: return "";
-      case PERIOD_M1:  return "M1";
-      case PERIOD_M2:  return "M2";
-      case PERIOD_M3:  return "M3";
-      case PERIOD_M5:  return "M5";
-      case PERIOD_M15: return "M15";
-      case PERIOD_M30: return "M30";
-
-////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// ------------------------------------------- 
-////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-      case PERIOD_H1:  return "H1";
-      case PERIOD_H4:  return "H4";
-      case PERIOD_D1:  return "D1";
-      case PERIOD_W1:  return "W1";
-      case PERIOD_MN1: return "MN1";
-      default:         return "M5";
-   }
-}
-//'@
-//Add-Content -Path "Painel_Sync.mq5" -Value $parte2 -Encoding UTF8
-//Write-Host "Painel_Sync.mq5 finalizado com sucesso!" -ForegroundColor Green
 

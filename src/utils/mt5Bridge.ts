@@ -1,3 +1,4 @@
+import rawPainelSyncMq5 from '../../Painel_Sync.mq5?raw';
 import type {
   LiveCandle,
   Mt5SyncCredentials,
