@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Globe, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import type {
   Mt5SyncCredentials,
   PairingAttemptEvent,
   RobotStream,
 } from '../types/trading';
-import { buildPainelSyncMql5 } from '../utils/mt5Bridge';
+import { fetchAssembledPainelSyncMql5 } from '../utils/mt5Bridge';
 import { LivePairingMonitor } from './LivePairingMonitor';
 
 interface Mt5BridgeViewProps {
@@ -41,16 +41,8 @@ export function Mt5BridgeView({
     return `${originUrl}/api/mt5-sync/${creds.channelId}`;
   }, [originUrl, creds.channelId]);
 
-  const mql5Code = useMemo(
-    () =>
-      buildPainelSyncMql5({
-        endpointUrl,
-        token: creds.token, channelId: creds.channelId,
-        magicNumber: magicInput,
-        robotName: robotNameInput,
-      }),
-    [endpointUrl, creds.token, magicInput, robotNameInput]
-  );
+  const [mql5Code, setMql5Code] = useState<string>('');
+  useEffect(() => { let alive = true; fetchAssembledPainelSyncMql5({ endpointUrl: originUrl || 'http://127.0.0.1:3000', token: creds.token, channelId: creds.channelId, mode: 'service' }).then((c) => { if (alive) setMql5Code(c); }).catch(() => {}); return () => { alive = false; }; }, [originUrl, creds.token, creds.channelId]);
 
   const handleCopy = async (key: string, text: string) => {
     try {

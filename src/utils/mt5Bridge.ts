@@ -1,4 +1,3 @@
-import rawPainelSyncMq5 from '../../Painel_Sync.mq5?raw';
 import type {
   LiveCandle,
   Mt5SyncCredentials,
@@ -239,20 +238,17 @@ export function aggregateCandles(candles: LiveCandle[], factor: number, baseTfSe
     .map(([, c], idx) => ({ ...c, index: idx }));
 }
 
-export function buildPainelSyncMql5({ endpointUrl, token, channelId = '', mode = 'service' }: { endpointUrl: string; token: string; channelId?: string; mode?: 'ea' | 'service'; magicNumber?: number; robotName?: string }): string {
-  const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  let out = rawPainelSyncMq5
-    .replace(/(input\s+string\s+InpEndpointUrl\s*=\s*)"[^"]*"/, `$1"${esc(endpointUrl)}"`)
-    .replace(/(input\s+string\s+InpChannelId\s*=\s*)"[^"]*"/, `$1"${esc(channelId)}"`)
-    .replace(/(input\s+string\s+InpToken\s*=\s*)"[^"]*"/, `$1"${esc(token)}"`);
-
-  if (mode === 'ea') {
-    out = out
-      .replace(/^#property\s+service\s*\r?\n/m, '')
-      .replace(/void\s+OnStart\s*\(\s*\)/, 'int OnInit()\r\n{\r\n   EventSetMillisecondTimer(200);\r\n   return(INIT_SUCCEEDED);\r\n}\r\nvoid OnDeinit(const int reason)\r\n{\r\n   EventKillTimer();\r\n   CleanupTempSymbols("", 0);\r\n}\r\nvoid OnTimer()');
+export async function fetchAssembledPainelSyncMql5({ endpointUrl, token, channelId = '', mode = 'service' }: { endpointUrl: string; token: string; channelId?: string; mode?: 'ea' | 'service' }): Promise<string> {
+  const res = await fetch(`${API_BASE_URL}/api/mt5-sync/assemble-mql5`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpointUrl, token, channelId, mode }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || typeof data.code !== 'string') {
+    throw new Error(data?.error || 'Falha ao montar o codigo MQL5 no servidor.');
   }
-
-  return out;
+  return data.code;
 }
 
 export async function sendRemoteCommand(

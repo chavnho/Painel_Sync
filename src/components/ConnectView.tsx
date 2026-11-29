@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import React from 'react';
 import { Check, Copy, Info, Trash2 } from 'lucide-react';
 import type { DashboardTelemetry, PairingAttemptEvent } from '../types/trading';
-import { buildPainelSyncMql5 } from '../utils/mt5Bridge';
+import { fetchAssembledPainelSyncMql5 } from '../utils/mt5Bridge';
 
 interface ConnectViewProps {
   streamStatus: 'connecting' | 'listening' | 'error';
@@ -21,19 +21,26 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
   const filteredLogs = React.useMemo(() => logFilter === 'all' ? pairingEvents : pairingEvents.filter((ev) => inferCat(ev) === logFilter), [pairingEvents, logFilter]);
   const endpointUrl = window.location.origin;
 
-  const eaCode = React.useMemo(() => buildPainelSyncMql5({ endpointUrl, token: creds.token, channelId: creds.channelId, mode: mqlMode }), [endpointUrl, creds.token, creds.channelId, mqlMode]);
-
-  const copyValue = async (field: 'channelId' | 'token' | 'endpoint' | 'eaCode', value: string) => {
+  const copyValue = async (field: 'channelId' | 'token' | 'endpoint' | 'eaCode', value?: string) => {
+    let textToCopy = value ?? '';
+    if (field === 'eaCode') {
+      try {
+        textToCopy = await fetchAssembledPainelSyncMql5({ endpointUrl, token: creds.token, channelId: creds.channelId, mode: mqlMode });
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Erro ao montar codigo MQL5 no servidor. Reinicie o npm run dev.');
+        return;
+      }
+    }
     let ok = false;
     try {
       if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(value);
+        await navigator.clipboard.writeText(textToCopy);
         ok = true;
       }
     } catch { ok = false; }
     if (!ok) {
       const ta = document.createElement('textarea');
-      ta.value = value;
+      ta.value = textToCopy;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
@@ -93,7 +100,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
                 <button type="button" onClick={() => setMqlMode('service')} className={`py-1.5 px-2 rounded text-[11px] font-medium transition-colors cursor-pointer ${mqlMode === 'service' ? 'bg-[#1F2937] text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}>Serviço (2º Plano)</button>
               </div>
             </div>
-            <button type="button" onClick={() => copyValue('eaCode', eaCode)} className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors cursor-pointer">
+            <button type="button" onClick={() => copyValue('eaCode')} className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors cursor-pointer">
               {copiedField === 'eaCode' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedField === 'eaCode' ? 'Código copiado!' : mqlMode === 'service' ? 'Copiar código do Serviço (Painel_Sync.mq5)' : 'Copiar código do EA (Painel_Sync.mq5)'}
             </button>
