@@ -141,7 +141,7 @@ function pruneExpiredRequests(now = Date.now()) {
   }
 }
 
-function findActiveDuplicateRequest(channelId: string, symbol: string, timeframe: string, date?: string): PendingRequest | undefined {
+function findActiveDuplicateRequest(channelId: string, symbol: string, timeframe: string, date?: string, bars?: number): PendingRequest | undefined {
   pruneExpiredRequests();
   return requestQueue.find(
     (r) =>
@@ -149,7 +149,8 @@ function findActiveDuplicateRequest(channelId: string, symbol: string, timeframe
       r.channelId === channelId &&
       r.symbol === symbol &&
       r.timeframe === timeframe &&
-      (r.date || "") === (date || "")
+      (r.date || "") === (date || "") &&
+      (r.bars || 0) === (bars || 0)
   );
 }
 
@@ -1399,6 +1400,8 @@ async function startServer() {
 
     const { symbol, timeframe, date } = req.body;
     const cleanDate = typeof date === "string" && /^(from:)?\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : undefined;
+    const barsRaw = Number(req.body?.bars);
+    const cleanBars = Number.isFinite(barsRaw) && barsRaw > 0 ? Math.min(1000, Math.max(10, Math.floor(barsRaw))) : undefined;
     if (!symbol || !timeframe) {
       res.status(400).json({ error: "Parâmetros 'symbol' e 'timeframe' são obrigatórios." });
       return;
@@ -1406,7 +1409,7 @@ async function startServer() {
 
     const cleanSym = String(symbol).trim();
     const cleanTf = String(timeframe).trim();
-    const existingDup = findActiveDuplicateRequest(channelId, cleanSym, cleanTf, cleanDate);
+    const existingDup = findActiveDuplicateRequest(channelId, cleanSym, cleanTf, cleanDate, cleanBars);
     if (existingDup) {
       console.log(`[${fmtLogTs()}] [Front -> Server] DEDUP ${existingDup.id} | ${cleanSym} ${cleanTf}${cleanDate ? ` | date=${cleanDate}` : ""} (status=${existingDup.status})`);
       res.json({
@@ -1425,6 +1428,7 @@ async function startServer() {
       symbol: cleanSym,
       timeframe: cleanTf,
       ...(cleanDate ? { date: cleanDate } : {}),
+      ...(cleanBars ? { bars: cleanBars } : {}),
       timestamp: Date.now(),
       status: "pending"
     };

@@ -32,6 +32,7 @@ export interface PendingRequest {
   result?: NormalizedCandle[];
   error?: string;
   isManualRequest?: boolean;
+  bars?: number;
 }
 
 export interface PairingAttemptEvent {

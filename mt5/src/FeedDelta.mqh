@@ -166,6 +166,11 @@ void FetchPendingRequest()
             string reqTimeframe = ExtractJsonString(obj, "timeframe");
             string requestId    = ExtractJsonString(obj, "requestId");
             if(requestId == "") requestId = ExtractJsonString(obj, "id");
+            string reqBarsStr   = ExtractJsonString(obj, "bars");
+            int reqBars = (reqBarsStr != "") ? (int)StringToInteger(reqBarsStr) : 0;
+            if(reqBars <= 0) reqBars = InpMaxChartBars;
+            if(reqBars < 10) reqBars = 10;
+            if(reqBars > InpMaxChartBars) reqBars = InpMaxChartBars;
 
             if(reqSymbol != "")
             {
@@ -180,7 +185,7 @@ void FetchPendingRequest()
                else
                {
                   ENUM_TIMEFRAMES tf = StringToTimeframe(reqTimeframe);
-                  SendCandlesData(reqSymbol, tf, requestId, InpMaxChartBars, false, reqDate);
+                  SendCandlesData(reqSymbol, tf, requestId, reqBars, false, reqDate);
                }
             }
             pos = objEnd + 1;
@@ -287,10 +292,10 @@ void FetchPendingRequest()
    }
 }
 
-void FillGapsFromRealTicks(const string symbol, const ENUM_TIMEFRAMES period, MqlRates &rates[], int &total)
+void FillGapsFromRealTicks(const string symbol, const ENUM_TIMEFRAMES period, MqlRates &rates[], int &total, const int maxGaps = 8)
 {
    int stepSec = PeriodSeconds(period);
-   if(stepSec <= 0 || total < 2) return;
+   if(stepSec <= 0 || total < 2 || maxGaps <= 0) return;
    bool hasGap = false;
    for(int i = 1; i < total; i++)
    {
@@ -301,19 +306,20 @@ void FillGapsFromRealTicks(const string symbol, const ENUM_TIMEFRAMES period, Mq
    MqlRates rebuilt[];
    ArrayResize(rebuilt, 0, total + 128);
    int addedTotal = 0;
+   int filledGaps = 0;
    for(int i = 0; i < total; i++)
    {
       if(i > 0)
       {
          long diff = (long)(rates[i].time - rates[i - 1].time);
-         if(diff > stepSec && diff < 36000)
+         if(filledGaps < maxGaps && diff > stepSec && diff < 36000)
          {
+            filledGaps++;
             datetime fromSec = rates[i - 1].time + stepSec;
             datetime toSec = rates[i].time - 1;
             MqlTick ticks[];
             int tCount = CopyTicksRange(symbol, ticks, COPY_TICKS_TRADE, (ulong)fromSec * 1000, (ulong)toSec * 1000 + 999);
-            if(tCount <= 0) { Sleep(200); tCount = CopyTicksRange(symbol, ticks, COPY_TICKS_TRADE, (ulong)fromSec * 1000, (ulong)toSec * 1000 + 999); }
-            if(tCount <= 0) { Sleep(200); tCount = CopyTicksRange(symbol, ticks, COPY_TICKS_TRADE, (ulong)fromSec * 1000, (ulong)toSec * 1000 + 999); }
+            if(tCount <= 0) { Sleep(80); tCount = CopyTicksRange(symbol, ticks, COPY_TICKS_TRADE, (ulong)fromSec * 1000, (ulong)toSec * 1000 + 999); }
             if(tCount > 0)
             {
                datetime curBarTime = 0;
@@ -378,38 +384,61 @@ void FillGapsFromRealTicks(const string symbol, const ENUM_TIMEFRAMES period, Mq
 int CopyAndRepairRates(const string symbol, const ENUM_TIMEFRAMES period, const int barsCount, const string targetDate, MqlRates &outRates[])
 {
    int stepSec = PeriodSeconds(period);
-   bool canBuildFromM1 = (period > PERIOD_M1 && stepSec > 60 && stepSec <= 14400 && (stepSec % 60) == 0);
-   int mult = canBuildFromM1 ? (stepSec / 60) : 1;
-   ENUM_TIMEFRAMES fetchTf = canBuildFromM1 ? PERIOD_M1 : period;
-   int fetchCount = canBuildFromM1 ? MathMin(15000, barsCount * mult + mult) : barsCount;
-   MqlRates raw[]; ArraySetAsSeries(raw, false);
-   int total = 0;
+
+   // Caminho preferencial: copia direto o timeframe pedido.
+   // Evita baixar milhares de velas M1 (CopyRates bloqueante) e disparar
+   // centenas de CopyTicksRange em simbolos sinteticos (ex.: WDO@N), que
+   // travavam o EA por varios minutos e devolviam menos velas que o pedido.
+   MqlRates direct[]; ArraySetAsSeries(direct, false);
+   int directTotal = 0;
    if(StringFind(targetDate, "from:") == 0)
    {
       string fromStr = StringSubstr(targetDate, 5);
       datetime dStart = StringToTime(fromStr + " 00:00:00");
       datetime dEnd   = TimeCurrent();
-      if(dStart > 0 && dEnd >= dStart)
-      {
-         int yTotal = CopyRates(symbol, period, dStart, dEnd, outRates);
-         return yTotal > 0 ? yTotal : 0;
-      }
-      return 0;
+      if(dStart <= 0 || dEnd < dStart) return 0;
+      directTotal = CopyRates(symbol, period, dStart, dEnd, direct);
    }
+   else if(targetDate != "")
+   {
+      datetime dStart = StringToTime(targetDate + " 00:00:00");
+      datetime dEnd   = StringToTime(targetDate + " 23:59:59");
+      if(dStart <= 0 || dEnd < dStart) return 0;
+      directTotal = CopyRates(symbol, period, dStart, dEnd, direct);
+   }
+   else directTotal = CopyRates(symbol, period, 0, barsCount, direct);
+
+   if(directTotal > 0)
+   {
+      int gapCap = (period <= PERIOD_M1) ? 0 : 8;
+      FillGapsFromRealTicks(symbol, period, direct, directTotal, gapCap);
+      if(targetDate == "" && directTotal > barsCount)
+      {
+         MqlRates sliced[];
+         ArrayCopy(sliced, direct, 0, directTotal - barsCount, barsCount);
+         ArrayFree(direct); ArrayCopy(direct, sliced);
+         directTotal = barsCount;
+      }
+      ArrayFree(outRates); ArrayCopy(outRates, direct);
+      return directTotal;
+   }
+
+   // Fallback: reconstroi a partir de M1 somente quando o timeframe direto
+   // nao retornou nada (historico do TF ainda nao sincronizado).
+   bool canBuildFromM1 = (period > PERIOD_M1 && stepSec > 60 && stepSec <= 14400 && (stepSec % 60) == 0);
+   if(!canBuildFromM1) return 0;
+   int mult = stepSec / 60;
+   int fetchCount = MathMin(15000, barsCount * mult + mult);
+   MqlRates raw[]; ArraySetAsSeries(raw, false);
+   int total = 0;
    if(targetDate != "")
    {
       datetime dStart = StringToTime(targetDate + " 00:00:00");
       datetime dEnd   = StringToTime(targetDate + " 23:59:59");
-      if(dStart > 0 && dEnd >= dStart) total = CopyRates(symbol, fetchTf, dStart, dEnd, raw);
+      if(dStart > 0 && dEnd >= dStart) total = CopyRates(symbol, PERIOD_M1, dStart, dEnd, raw);
    }
-   else total = CopyRates(symbol, fetchTf, 0, fetchCount, raw);
+   else total = CopyRates(symbol, PERIOD_M1, 0, fetchCount, raw);
    if(total <= 0) return 0;
-   FillGapsFromRealTicks(symbol, fetchTf, raw, total);
-   if(!canBuildFromM1)
-   {
-      ArrayFree(outRates); ArrayCopy(outRates, raw);
-      return total;
-   }
    ArrayResize(outRates, 0, (total / mult) + 16);
    datetime curBucket = 0;
    MqlRates agg; ZeroMemory(agg); bool hasAgg = false;

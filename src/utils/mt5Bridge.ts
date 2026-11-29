@@ -146,7 +146,8 @@ export async function requestCandlesFromMt5(
   timeframe: string,
   isManualRequest?: boolean,
   signal?: AbortSignal,
-  date?: string
+  date?: string,
+  bars?: number
 ): Promise<void> {
   const url = `${API_BASE_URL}/api/mt5-sync/${channelId}/request`;
   const response = await fetch(url, {
@@ -155,7 +156,7 @@ export async function requestCandlesFromMt5(
       "Content-Type": "application/json",
       "x-sync-token": token,
     },
-    body: JSON.stringify({ symbol, timeframe, isManualRequest, ...(date ? { date } : {}) }),
+    body: JSON.stringify({ symbol, timeframe, isManualRequest, ...(date ? { date } : {}), ...(bars && bars > 0 ? { bars: Math.floor(bars) } : {}) }),
     signal,
   });
   if (!response.ok) {
@@ -169,10 +170,10 @@ export async function syncCandlesWithMt5(
   token: string,
   symbol: string,
   timeframe: string,
-  options: { timeoutMs?: number; intervalMs?: number; force?: boolean; signal?: AbortSignal; isManualRequest?: boolean; date?: string } = {}
+  options: { timeoutMs?: number; intervalMs?: number; force?: boolean; signal?: AbortSignal; isManualRequest?: boolean; date?: string; bars?: number } = {}
 ): Promise<Array<LiveCandle>> {
   const isRangeRequest = typeof options.date === 'string' && options.date.startsWith('from:');
-  const { timeoutMs = isRangeRequest ? 30000 : 15000, intervalMs = 1000, force = false, signal, isManualRequest, date } = options;
+  const { timeoutMs = isRangeRequest ? 30000 : 15000, intervalMs = 1000, force = false, signal, isManualRequest, date, bars } = options;
 
   if (signal?.aborted) return new Array<LiveCandle>();
 
@@ -189,7 +190,7 @@ export async function syncCandlesWithMt5(
   }
   const prevSig = force ? getSig(initialCached) : '';
 
-  await requestCandlesFromMt5(channelId, token, symbol, timeframe, isManualRequest, signal, date);
+  await requestCandlesFromMt5(channelId, token, symbol, timeframe, isManualRequest, signal, date, bars);
 
   const deadline = Date.now() + timeoutMs;
   let latestCandles: Array<LiveCandle> = initialCached || new Array<LiveCandle>();

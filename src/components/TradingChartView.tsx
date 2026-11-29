@@ -404,8 +404,8 @@ export const TradingChartView = memo(function TradingChartView({
     let active = true;
     const { channelId, token } = loadOrCreateMt5SyncCredentials();
     Promise.all([
-      syncCandlesWithMt5(channelId, token, activeSymbol, 'H1', { force: false, timeoutMs: 12000 }).catch(() => new Array<LiveCandle>()),
-      syncCandlesWithMt5(channelId, token, activeSymbol, 'D1', { force: false, timeoutMs: 12000 }).catch(() => new Array<LiveCandle>()),
+      syncCandlesWithMt5(channelId, token, activeSymbol, 'H1', { force: false, timeoutMs: 12000, bars: 40 }).catch(() => new Array<LiveCandle>()),
+      syncCandlesWithMt5(channelId, token, activeSymbol, 'D1', { force: false, timeoutMs: 12000, bars: 40 }).catch(() => new Array<LiveCandle>()),
     ]).then(([h1, d1]) => {
       if (!active) return;
       setWdoMtfCandles({
