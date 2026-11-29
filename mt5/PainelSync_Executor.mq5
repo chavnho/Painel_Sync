@@ -18,6 +18,7 @@ input bool   InpEnableLocalManagement = true;  // Gerenciar SL/TP orfao, Break-E
 input bool   InpEnableEndOfDayClose   = true;  // Executar zeragem fim de dia (closeTime)
 
 input group "Diagnostico"
+input bool   InpShowChartHud          = true;  // Mostrar painel de status no grafico
 input bool   InpVerboseLog            = true;  // Logs detalhados na aba Experts
 
 struct PosRule {
@@ -32,6 +33,15 @@ struct PosRule {
 };
 
 PosRule g_rules[];
+string  g_lastCmdSummary = "Aguardando sinal do App...";
+string  g_lastCmdStatus  = "-";
+int     g_totalExecCount = 0;
+
+void UpdateChartHud() {
+   if(!InpShowChartHud) { Comment(""); return; }
+   bool algoOn = (bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && (bool)MQLInfoInteger(MQL_TRADE_ALLOWED);
+   Comment("=== PAINEL SYNC · EA EXECUTOR ===\nAlgoTrading: " + (algoOn ? "ATIVO (OK)" : "BLOQUEADO" ) + " | Entradas App: " + (InpAllowNewEntries ? "LIBERADAS" : "PAUSADAS") + "\nGestao Tick-a-Tick: " + (InpEnableLocalManagement ? "ON" : "OFF") + " | Regras ativas: " + IntegerToString(ArraySize(g_rules)) + " | Execucoes: " + IntegerToString(g_totalExecCount) + "\nUltimo Comando: " + g_lastCmdSummary + "\nResultado: " + g_lastCmdStatus);
+}
 
 string ExtractStr(const string json, const string key) {
    string pat = "\"" + key + "\":";
@@ -122,6 +132,8 @@ void ExecuteJsonCommand(const string obj) {
    double trail = StringToDouble(ExtractStr(obj, "trailDist"));
    string closeHHMM = ExtractStr(obj, "closeTime");
    if(id == "" || act == "") return;
+   MqlDateTime cdt; TimeToStruct(TimeLocal(), cdt);
+   g_lastCmdSummary = StringFormat("%02d:%02d:%02d · %s %s %s (#%I64d)", cdt.hour, cdt.min, cdt.sec, act, sym, side, tMg);
 
    if(GlobalVariableCheck("PS_CMD_" + id)) { WriteAckFile(id, true, 0, 0, 10009, "Ja processado"); return; }
    GlobalVariableSet("PS_CMD_" + id, (double)TimeLocal());
@@ -137,6 +149,8 @@ void ExecuteJsonCommand(const string obj) {
       }
       int c = 0, fail = 0; uint lrc = 10009; string lm = "Nenhuma posicao";
       for(int k = 0; k < ArraySize(tks); k++) { if(CloseTicket(tks[k], lrc, lm)) c++; else fail++; }
+      g_lastCmdStatus = (fail == 0 ? "ZERAGEM OK" : "ZERAGEM PARCIAL") + " (pos=" + IntegerToString(c) + ")";
+      UpdateChartHud();
       WriteAckFile(id, fail == 0, 0, 0, lrc, fail > 0 ? ("Zeradas: " + IntegerToString(c) + " | Falhas: " + IntegerToString(fail)) : (c > 0 ? ("Zeradas: " + IntegerToString(c)) : lm));
       return;
    }
@@ -191,6 +205,9 @@ void ExecuteJsonCommand(const string obj) {
       }
       bool ok = (sent && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
       if(ok && tMg > 0) UpsertRule(tMg, sym, sl, tp, beTrig, beOff, trail, closeHHMM);
+      g_totalExecCount += (ok ? 1 : 0);
+      g_lastCmdStatus = (ok ? "EXECUTADA OK" : "FALHA: " + s.comment) + " (retcode=" + IntegerToString((int)s.retcode) + ")";
+      UpdateChartHud();
       WriteAckFile(id, ok, s.order, s.deal, s.retcode, ok ? "Executada pelo EaExecutor" : s.comment);
    }
 }
@@ -283,12 +300,14 @@ int OnInit() {
    FolderCreate("PainelSync\\cmd_inbox");
    FolderCreate("PainelSync\\cmd_ack");
    HeartbeatExecutor();
+   UpdateChartHud();
    EventSetMillisecondTimer(200);
    Print("PainelSync_Executor v1.00 iniciado no grafico ", _Symbol, " (ChartID=", ChartID(), ").");
    return(INIT_SUCCEEDED);
 }
 
 void OnDeinit(const int reason) {
+   Comment("");
    EventKillTimer();
    GlobalVariableDel("PS_EXECUTOR_ALIVE");
    GlobalVariableDel("PS_EXECUTOR_CHART_ID");
@@ -304,6 +323,7 @@ void OnTimer() {
    HeartbeatExecutor();
    ProcessInboxCommands();
    ManagePositionsOnTick();
+   UpdateChartHud();
 }
 
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam) {
