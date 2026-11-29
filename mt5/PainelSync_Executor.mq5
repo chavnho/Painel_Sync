@@ -1,0 +1,298 @@
+//+------------------------------------------------------------------+
+//|                                          PainelSync_Executor.mq5 |
+//|   Expert Advisor Executor Geral do Painel Sync (Tick-a-Tick)     |
+//|   Recebe sinais do Servico Painel_Sync e gerencia SL/TP/BE/Trail |
+//+------------------------------------------------------------------+
+#property strict
+#property version   "1.00"
+#property description "Executor Geral do Painel Sync: executa sinais do App e gerencia posicoes tick-a-tick (BE, Trailing, Zeragem)"
+
+input bool   InpRequireHardStop = false; // Exigir Stop Loss fisico em toda entrada
+input int    InpDeviationPoints = 50;    // Desvio maximo (pontos)
+
+struct PosRule {
+   long   magic;
+   string symbol;
+   double initSl;
+   double initTp;
+   double beTrigger;
+   double beOffset;
+   double trailDist;
+   string closeTime;
+};
+
+PosRule g_rules[];
+
+string ExtractStr(const string json, const string key) {
+   string pat = "\"" + key + "\":";
+   int p = StringFind(json, pat);
+   if(p < 0) return "";
+   p += StringLen(pat);
+   while(p < StringLen(json) && (StringGetCharacter(json, p) == ' ' || StringGetCharacter(json, p) == '\t')) p++;
+   if(p >= StringLen(json)) return "";
+   ushort ch = StringGetCharacter(json, p);
+   if(ch == '"') {
+      int q = StringFind(json, "\"", p + 1);
+      if(q < 0) return "";
+      return StringSubstr(json, p + 1, q - (p + 1));
+   }
+   int end = p;
+   while(end < StringLen(json)) {
+      ushort c = StringGetCharacter(json, end);
+      if(c == ',' || c == '}' || c == ']' || c == ' ' || c == '\r' || c == '\n') break;
+      end++;
+   }
+   return StringSubstr(json, p, end - p);
+}
+
+void UpsertRule(const long magic, const string sym, const double sl, const double tp, const double beTrig, const double beOff, const double trail, const string closeHHMM) {
+   if(magic <= 0 || sym == "") return;
+   int n = ArraySize(g_rules);
+   for(int i = 0; i < n; i++) {
+      if(g_rules[i].magic == magic && g_rules[i].symbol == sym) {
+         g_rules[i].initSl = sl; g_rules[i].initTp = tp;
+         g_rules[i].beTrigger = beTrig; g_rules[i].beOffset = beOff;
+         g_rules[i].trailDist = trail; g_rules[i].closeTime = closeHHMM;
+         return;
+      }
+   }
+   ArrayResize(g_rules, n + 1);
+   g_rules[n].magic = magic; g_rules[n].symbol = sym;
+   g_rules[n].initSl = sl; g_rules[n].initTp = tp;
+   g_rules[n].beTrigger = beTrig; g_rules[n].beOffset = beOff;
+   g_rules[n].trailDist = trail; g_rules[n].closeTime = closeHHMM;
+}
+
+bool CloseTicket(const ulong tk, uint &rc, string &msg) {
+   if(!PositionSelectByTicket(tk)) { rc = 10013; msg = "Nao encontrada"; return false; }
+   string sym = PositionGetString(POSITION_SYMBOL);
+   double vol = PositionGetDouble(POSITION_VOLUME);
+   ENUM_POSITION_TYPE pt = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+   long mg = PositionGetInteger(POSITION_MAGIC);
+   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s);
+   r.action = TRADE_ACTION_DEAL; r.position = tk; r.symbol = sym; r.volume = vol; r.magic = mg;
+   r.deviation = InpDeviationPoints; r.type_filling = ORDER_FILLING_RETURN;
+   if(pt == POSITION_TYPE_BUY) { r.type = ORDER_TYPE_SELL; r.price = NormalizeDouble(SymbolInfoDouble(sym, SYMBOL_BID), dg); }
+   else { r.type = ORDER_TYPE_BUY; r.price = NormalizeDouble(SymbolInfoDouble(sym, SYMBOL_ASK), dg); }
+   bool ok = OrderSend(r, s);
+   if(!ok || (s.retcode != TRADE_RETCODE_DONE && s.retcode != TRADE_RETCODE_PLACED && s.retcode != TRADE_RETCODE_DONE_PARTIAL)) {
+      r.type_filling = ORDER_FILLING_IOC; ZeroMemory(s); ok = OrderSend(r, s);
+   }
+   rc = s.retcode; msg = s.comment;
+   return (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
+}
+
+bool ModifyPosSlTp(const ulong tk, const string sym, const double newSl, const double newTp, uint &rc, string &msg) {
+   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s);
+   r.action = TRADE_ACTION_SLTP; r.position = tk; r.symbol = sym;
+   r.sl = (newSl > 0.0) ? NormalizeDouble(newSl, dg) : 0.0;
+   r.tp = (newTp > 0.0) ? NormalizeDouble(newTp, dg) : 0.0;
+   bool ok = OrderSend(r, s);
+   rc = s.retcode; msg = s.comment;
+   return (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED));
+}
+void WriteAckFile(const string id, const bool ok, const ulong oTk, const ulong pTk, const uint rc, const string msg) {
+   FolderCreate("PainelSync\\cmd_ack");
+   string m = msg; StringReplace(m, "\\", "/"); StringReplace(m, "\"", "'");
+   string json = "{\"ok\":" + (ok ? "true" : "false") + ",\"orderTicket\":\"" + (oTk > 0 ? IntegerToString((long)oTk) : "") + "\",\"positionTicket\":\"" + (pTk > 0 ? IntegerToString((long)pTk) : "") + "\",\"retcode\":" + IntegerToString((int)rc) + ",\"message\":\"" + m + "\"}";
+   int h = FileOpen("PainelSync\\cmd_ack\\" + id + ".json", FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h != INVALID_HANDLE) { FileWriteString(h, json); FileClose(h); }
+}
+
+void ExecuteJsonCommand(const string obj) {
+   string id = ExtractStr(obj, "id"), act = ExtractStr(obj, "action"), sym = ExtractStr(obj, "symbol"), side = ExtractStr(obj, "side");
+   long tMg = (ExtractStr(obj, "magicNumber") != "") ? StringToInteger(ExtractStr(obj, "magicNumber")) : -1;
+   ulong tPos = (ulong)StringToInteger(ExtractStr(obj, "positionTicket"));
+   ulong tOrd = (ulong)StringToInteger(ExtractStr(obj, "orderTicket"));
+   double vol = StringToDouble(ExtractStr(obj, "volume")), prc = StringToDouble(ExtractStr(obj, "price"));
+   double sl = StringToDouble(ExtractStr(obj, "sl")), tp = StringToDouble(ExtractStr(obj, "tp"));
+   double beTrig = StringToDouble(ExtractStr(obj, "beTrigger")), beOff = StringToDouble(ExtractStr(obj, "beOffset"));
+   double trail = StringToDouble(ExtractStr(obj, "trailDist"));
+   string closeHHMM = ExtractStr(obj, "closeTime");
+   if(id == "" || act == "") return;
+
+   if(GlobalVariableCheck("PS_CMD_" + id)) { WriteAckFile(id, true, 0, 0, 10009, "Ja processado"); return; }
+   GlobalVariableSet("PS_CMD_" + id, (double)TimeLocal());
+
+   if(act == "CLOSE_MAGIC") {
+      if(tPos > 0) { uint rc = 0; string m = ""; bool ok = CloseTicket(tPos, rc, m); WriteAckFile(id, ok, 0, tPos, rc, ok ? "Zerada" : m); return; }
+      ulong tks[];
+      for(int i = PositionsTotal() - 1; i >= 0; i--) {
+         ulong tk = PositionGetTicket(i); if(tk == 0) continue;
+         if(tMg >= 0 && PositionGetInteger(POSITION_MAGIC) != tMg) continue;
+         if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue;
+         int n = ArraySize(tks); ArrayResize(tks, n + 1); tks[n] = tk;
+      }
+      int c = 0, fail = 0; uint lrc = 10009; string lm = "Nenhuma posicao";
+      for(int k = 0; k < ArraySize(tks); k++) { if(CloseTicket(tks[k], lrc, lm)) c++; else fail++; }
+      WriteAckFile(id, fail == 0, 0, 0, lrc, fail > 0 ? ("Zeradas: " + IntegerToString(c) + " | Falhas: " + IntegerToString(fail)) : (c > 0 ? ("Zeradas: " + IntegerToString(c)) : lm));
+      return;
+   }
+
+   if(act == "MODIFY_SL_TP") {
+      if(tPos > 0 && PositionSelectByTicket(tPos)) {
+         uint rc = 0; string m = ""; bool ok = ModifyPosSlTp(tPos, PositionGetString(POSITION_SYMBOL), sl, tp, rc, m);
+         WriteAckFile(id, ok, 0, tPos, rc, ok ? "SL/TP atualizado" : m); return;
+      }
+      WriteAckFile(id, false, tOrd, tPos, 10013, "Nao encontrada"); return;
+   }
+
+   if(act == "OPEN_ORDER") {
+      if(sym == "" || vol <= 0.0) { WriteAckFile(id, false, 0, 0, 10013, "Invalidos"); return; }
+      if(InpRequireHardStop && sl <= 0.0) { WriteAckFile(id, false, 0, 0, 10016, "Bloqueado: SL obrigatorio"); return; }
+      if(tMg > 0) {
+         for(int i = PositionsTotal() - 1; i >= 0; i--) {
+            ulong tk = PositionGetTicket(i);
+            if(tk > 0 && PositionGetInteger(POSITION_MAGIC) == tMg && PositionGetString(POSITION_SYMBOL) == sym) {
+               WriteAckFile(id, false, 0, 0, 10013, "Bloqueado: robo ja posicionado"); return;
+            }
+         }
+      }
+      SymbolSelect(sym, true);
+      int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP), minV = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN), maxV = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
+      if(step > 0.0) vol = MathRound(vol / step) * step;
+      if(minV > 0.0 && vol < minV) vol = minV;
+      if(maxV > 0.0 && vol > maxV) vol = maxV;
+
+      MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s);
+      r.symbol = sym; r.volume = NormalizeDouble(vol, 2); r.magic = (tMg >= 0) ? tMg : 0;
+      r.deviation = InpDeviationPoints; r.type_filling = ORDER_FILLING_RETURN;
+      if(sl > 0.0) r.sl = NormalizeDouble(sl, dg);
+      if(tp > 0.0) r.tp = NormalizeDouble(tp, dg);
+      if(prc <= 0.0) {
+         r.action = TRADE_ACTION_DEAL; r.type = (side == "VENDA") ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+         r.price = NormalizeDouble(SymbolInfoDouble(sym, (side == "VENDA") ? SYMBOL_BID : SYMBOL_ASK), dg);
+      } else {
+         r.action = TRADE_ACTION_PENDING; r.type = (side == "VENDA") ? ORDER_TYPE_SELL_LIMIT : ORDER_TYPE_BUY_LIMIT;
+         r.price = NormalizeDouble(prc, dg);
+      }
+      bool sent = OrderSend(r, s);
+      if(!sent || (s.retcode != TRADE_RETCODE_DONE && s.retcode != TRADE_RETCODE_PLACED && s.retcode != TRADE_RETCODE_DONE_PARTIAL)) {
+         r.type_filling = ORDER_FILLING_IOC; ZeroMemory(s); sent = OrderSend(r, s);
+      }
+      bool ok = (sent && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
+      if(ok && tMg > 0) UpsertRule(tMg, sym, sl, tp, beTrig, beOff, trail, closeHHMM);
+      WriteAckFile(id, ok, s.order, s.deal, s.retcode, ok ? "Executada pelo EaExecutor" : s.comment);
+   }
+}
+void ProcessInboxCommands() {
+   FolderCreate("PainelSync\\cmd_inbox");
+   string fname = "";
+   long sh = FileFindFirst("PainelSync\\cmd_inbox\\*.json", fname);
+   if(sh == INVALID_HANDLE) return;
+   do {
+      string rel = "PainelSync\\cmd_inbox\\" + fname;
+      int h = FileOpen(rel, FILE_READ | FILE_TXT | FILE_ANSI);
+      if(h != INVALID_HANDLE) {
+         string content = "";
+         while(!FileIsEnding(h)) content += FileReadString(h);
+         FileClose(h);
+         FileDelete(rel);
+         if(StringLen(content) > 5) ExecuteJsonCommand(content);
+      }
+   } while(FileFindNext(sh, fname));
+   FileFindClose(sh);
+}
+
+void ManagePositionsOnTick() {
+   MqlDateTime dt; TimeToStruct(TimeCurrent(), dt);
+   string nowHHMM = StringFormat("%02d:%02d", dt.hour, dt.min);
+
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0 || !PositionSelectByTicket(tk)) continue;
+      long mg = PositionGetInteger(POSITION_MAGIC);
+      string sym = PositionGetString(POSITION_SYMBOL);
+      int idx = -1;
+      for(int r = 0; r < ArraySize(g_rules); r++) {
+         if(g_rules[r].magic == mg && g_rules[r].symbol == sym) { idx = r; break; }
+      }
+      if(idx < 0) continue;
+
+      PosRule rule = g_rules[idx];
+      if(rule.closeTime != "" && StringLen(rule.closeTime) == 5 && nowHHMM >= rule.closeTime) {
+         uint rc = 0; string m = "";
+         if(CloseTicket(tk, rc, m)) Print("PainelSync_Executor: Zeragem fim de dia #", tk, " (", nowHHMM, " >= ", rule.closeTime, ")");
+         continue;
+      }
+
+      ENUM_POSITION_TYPE pt = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      double entry = PositionGetDouble(POSITION_PRICE_OPEN);
+      double curSl = PositionGetDouble(POSITION_SL);
+      double curTp = PositionGetDouble(POSITION_TP);
+      double curPrice = PositionGetDouble(POSITION_PRICE_CURRENT);
+      double tickSz = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+      if(tickSz <= 0.0) tickSz = SymbolInfoDouble(sym, SYMBOL_POINT);
+      int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+
+      if((rule.initSl > 0.0 && curSl <= 0.0) || (rule.initTp > 0.0 && curTp <= 0.0)) {
+         uint rc = 0; string m = "";
+         ModifyPosSlTp(tk, sym, curSl > 0.0 ? curSl : rule.initSl, curTp > 0.0 ? curTp : rule.initTp, rc, m);
+         continue;
+      }
+
+      double profitDist = (pt == POSITION_TYPE_BUY) ? (curPrice - entry) : (entry - curPrice);
+      double desiredSl = curSl;
+
+      if(rule.beTrigger > 0.0 && profitDist >= rule.beTrigger) {
+         double beSl = (pt == POSITION_TYPE_BUY) ? NormalizeDouble(entry + rule.beOffset, dg) : NormalizeDouble(entry - rule.beOffset, dg);
+         if(pt == POSITION_TYPE_BUY && (desiredSl <= 0.0 || beSl > desiredSl + tickSz * 0.5)) desiredSl = beSl;
+         if(pt == POSITION_TYPE_SELL && (desiredSl <= 0.0 || beSl < desiredSl - tickSz * 0.5)) desiredSl = beSl;
+      }
+
+      if(rule.trailDist > 0.0 && profitDist >= rule.trailDist) {
+         double trSl = (pt == POSITION_TYPE_BUY) ? NormalizeDouble(curPrice - rule.trailDist, dg) : NormalizeDouble(curPrice + rule.trailDist, dg);
+         if(pt == POSITION_TYPE_BUY && (desiredSl <= 0.0 || trSl > desiredSl + tickSz * 0.5)) desiredSl = trSl;
+         if(pt == POSITION_TYPE_SELL && (desiredSl <= 0.0 || trSl < desiredSl - tickSz * 0.5)) desiredSl = trSl;
+      }
+
+      if(desiredSl > 0.0 && MathAbs(desiredSl - curSl) >= tickSz * 0.5) {
+         uint rc = 0; string m = "";
+         if(ModifyPosSlTp(tk, sym, desiredSl, curTp, rc, m))
+            Print("PainelSync_Executor: SL ajustado #", tk, " -> ", DoubleToString(desiredSl, dg));
+      }
+   }
+}
+
+void HeartbeatExecutor() {
+   GlobalVariableSet("PS_EXECUTOR_ALIVE", (double)TimeLocal());
+   GlobalVariableSet("PS_EXECUTOR_CHART_ID", (double)ChartID());
+}
+
+int OnInit() {
+   FolderCreate("PainelSync");
+   FolderCreate("PainelSync\\cmd_inbox");
+   FolderCreate("PainelSync\\cmd_ack");
+   HeartbeatExecutor();
+   EventSetMillisecondTimer(200);
+   Print("PainelSync_Executor v1.00 iniciado no grafico ", _Symbol, " (ChartID=", ChartID(), ").");
+   return(INIT_SUCCEEDED);
+}
+
+void OnDeinit(const int reason) {
+   EventKillTimer();
+   GlobalVariableDel("PS_EXECUTOR_ALIVE");
+   GlobalVariableDel("PS_EXECUTOR_CHART_ID");
+}
+
+void OnTick() {
+   HeartbeatExecutor();
+   ProcessInboxCommands();
+   ManagePositionsOnTick();
+}
+
+void OnTimer() {
+   HeartbeatExecutor();
+   ProcessInboxCommands();
+   ManagePositionsOnTick();
+}
+
+void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam) {
+   if(id == CHARTEVENT_CUSTOM + 7701) {
+      ProcessInboxCommands();
+      ManagePositionsOnTick();
+   }
+}
