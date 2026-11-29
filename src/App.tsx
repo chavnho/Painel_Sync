@@ -10,6 +10,7 @@ import { TradingChartView } from './components/TradingChartView';
 import { WeeklyMonthlyReportView } from './components/WeeklyMonthlyReportView';
 import { ConnectView } from './components/ConnectView';
 import { RobotBuilderView } from './components/RobotBuilderView';
+import { CreateRobotView } from './components/CreateRobotView';
 import { BacktestReplayView } from './components/BacktestReplayView';
 import { LiveLogView } from './components/LiveLogView';
 import type {
@@ -27,11 +28,28 @@ import {
   fetchManagedRobots,
 } from './utils/mt5Bridge';
 
+const VIEW_TO_PATH: Record<DashboardView, string> = {
+  overview: '/visao-geral',
+  charts: '/graficos',
+  'buy-sell': '/compras-vendas',
+  operations: '/operacoes',
+  robots: '/robos',
+  'create-robot': '/criar-robo',
+  simulator: '/simulador',
+  reports: '/relatorios',
+  connect: '/conexao',
+};
+const PATH_TO_VIEW: Record<string, DashboardView> = Object.fromEntries(
+  Object.entries(VIEW_TO_PATH).map(([k, v]) => [v, k as DashboardView])
+) as Record<string, DashboardView>;
+
 export default function App() {
   useEffect(() => { initSavedTheme(); }, []);
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const isStandalone = initialParams.get('standalone') === '1';
-  const [activeView, setActiveView] = useState<DashboardView>(() => (initialParams.get('view') as DashboardView) || 'overview');
+  const [activeView, setActiveViewState] = useState<DashboardView>(() => PATH_TO_VIEW[window.location.pathname] || (initialParams.get('view') as DashboardView) || 'overview');
+  const setActiveView = useCallback((next: DashboardView) => { setActiveViewState(next); const targetPath = VIEW_TO_PATH[next] || '/'; if (window.location.pathname !== targetPath) { window.history.pushState({ view: next }, '', targetPath + window.location.search); } }, []);
+  useEffect(() => { const onPop = () => { const v = PATH_TO_VIEW[window.location.pathname] || 'overview'; setActiveViewState(v); }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
 
   useEffect(() => {
     const viewOrder: DashboardView[] = ['overview', 'charts', 'buy-sell', 'operations', 'reports'];
@@ -368,6 +386,7 @@ export default function App() {
           )}
 
           {activeView === 'robots' && <RobotBuilderView creds={creds} mt5Robots={robots} magicColors={magicColors} onCycleMagicColor={handleCycleMagicColor} onSetMagicColor={(magic, idx) => { setMagicColors((prev) => { const next = { ...prev, [magic]: idx }; saveMagicColorMap(next); return next; }); }} onRenameMagic={handleRenameMagic} onToggleHideMagic={handleToggleHideMagic} onSelectRobot={setSelectedRobotId} onNavigate={setActiveView} />}
+          {activeView === 'create-robot' && <CreateRobotView creds={creds} onCreated={() => setActiveView('robots')} onCancel={() => setActiveView('robots')} />}
           {activeView === 'simulator' && <BacktestReplayView creds={creds} activeContracts={telemetry?.activeContracts} />}
 
           {activeView === 'connect' && (

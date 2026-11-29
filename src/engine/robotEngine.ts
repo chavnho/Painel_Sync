@@ -1,6 +1,9 @@
 import { evaluateWdoOpeningZones } from "./wdoOpeningEngine";
 import type { NormalizedCandle } from "../../types";
 import type { PersistedManagedRobot } from "../db/tradesDb";
+import { registerStrategy, getRegisteredStrategy, type IStrategy } from "./core/IStrategy";
+import { checkPreTradeGuards } from "./guards/PreTradeGuard";
+import { computeManagedLotVolume, manageActivePosition } from "./trading/TradeManager";
 
 export interface EngineOpenPosition {
   side: "COMPRA" | "VENDA";
@@ -13,7 +16,7 @@ export interface EngineOpenPosition {
 }
 
 export interface EngineOrderDirective {
-  type: "OPEN_ORDER" | "CLOSE_MAGIC";
+  type: "OPEN_ORDER" | "CLOSE_MAGIC" | "MODIFY_SL_TP";
   symbol: string;
   magicNumber: number;
   side?: "COMPRA" | "VENDA";
@@ -182,7 +185,89 @@ function buildSlTp(
     tp: tpDist > 0 ? snapPriceToTick(refPrice - tpDist, spec.tickSize, spec.digits) : undefined,
   };
 }
+const emaCrossStrategy: IStrategy = {
+  id: "ema_cross",
+  name: "Cruzamento de Medias",
+  description: "Cruzamento entre media rapida e lenta (EMA/SMA)",
+  defaultMaxTradesPerDay: 0,
+  evaluate({ robot, candles, closedCandles }) {
+    const maType = String(robot.params.maType || "EMA").toUpperCase() === "SMA" ? "SMA" : "EMA";
+    const fastP = Math.max(2, Number(robot.params.fastPeriod) || 9);
+    const slowP = Math.max(fastP + 1, Number(robot.params.slowPeriod) || 21);
+    const closes = candles.map((c) => c.close);
+    const fastSeries = maType === "SMA" ? calcSmaSeries(closes, fastP) : calcEmaSeries(closes, fastP);
+    const slowSeries = maType === "SMA" ? calcSmaSeries(closes, slowP) : calcEmaSeries(closes, slowP);
+    const overlays: EngineOverlayLine[] = [
+      { id: `${robot.id}_fast`, label: `${maType} ${fastP}`, color: "#38BDF8", values: fastSeries },
+      { id: `${robot.id}_slow`, label: `${maType} ${slowP}`, color: "#F59E0B", values: slowSeries },
+    ];
+    const fPrev = fastSeries.at(closedCandles.length - 2);
+    const sPrev = slowSeries.at(closedCandles.length - 2);
+    const fLast = fastSeries.at(closedCandles.length - 1);
+    const sLast = slowSeries.at(closedCandles.length - 1);
+    if (fPrev != null && sPrev != null && fLast != null && sLast != null) {
+      if (fPrev <= sPrev && fLast > sLast) return { direction: "BUY", reason: `Cruzamento alta ${maType}(${fastP}=${fLast.toFixed(1)}) > ${maType}(${slowP}=${sLast.toFixed(1)})`, overlays };
+      if (fPrev >= sPrev && fLast < sLast) return { direction: "SELL", reason: `Cruzamento baixa ${maType}(${fastP}=${fLast.toFixed(1)}) < ${maType}(${slowP}=${sLast.toFixed(1)})`, overlays };
+      return { direction: "NONE", reason: `Sem cruzamento (${maType}${fastP}=${fLast.toFixed(1)} | ${maType}${slowP}=${sLast.toFixed(1)})`, overlays };
+    }
+    return { direction: "NONE", reason: `Calculando medias (${closedCandles.length}/${slowP} velas)`, overlays };
+  },
+};
 
+const rsiReversalStrategy: IStrategy = {
+  id: "rsi_reversal",
+  name: "Reversao IFR (RSI)",
+  description: "Saida de zonas de sobrecompra e sobrevenda do IFR",
+  defaultMaxTradesPerDay: 0,
+  evaluate({ robot, candles, closedCandles }) {
+    const rsiP = Math.max(2, Number(robot.params.rsiPeriod) || 14);
+    const oversold = Number(robot.params.oversold) || 30;
+    const overbought = Number(robot.params.overbought) || 70;
+    const rsiSeries = calcRsiSeries(candles.map((c) => c.close), rsiP);
+    const rPrev = rsiSeries.at(closedCandles.length - 2);
+    const rLast = rsiSeries.at(closedCandles.length - 1);
+    if (rPrev != null && rLast != null) {
+      if (rPrev < oversold && rLast >= oversold) return { direction: "BUY", reason: `IFR(${rsiP}) saiu de sobrevenda (${rPrev.toFixed(1)} -> ${rLast.toFixed(1)})`, overlays: [] };
+      if (rPrev > overbought && rLast <= overbought) return { direction: "SELL", reason: `IFR(${rsiP}) saiu de sobrecompra (${rPrev.toFixed(1)} -> ${rLast.toFixed(1)})`, overlays: [] };
+      return { direction: "NONE", reason: `IFR(${rsiP}) neutro em ${rLast.toFixed(1)} (faixa ${oversold}-${overbought})`, overlays: [] };
+    }
+    return { direction: "NONE", reason: `Calculando IFR(${rsiP})`, overlays: [] };
+  },
+};
+
+const breakoutStrategy: IStrategy = {
+  id: "breakout",
+  name: "Rompimento de Canal",
+  description: "Rompimento da maxima/minima das ultimas N velas",
+  defaultMaxTradesPerDay: 0,
+  evaluate({ robot, candles, closedCandles, lastClosed, prevClosed }) {
+    const lookback = Math.max(2, Number(robot.params.lookbackBars) || 10);
+    const upperSeries: Array<number | null> = new Array(candles.length).fill(null);
+    const lowerSeries: Array<number | null> = new Array(candles.length).fill(null);
+    for (let idx = lookback; idx < candles.length; idx++) {
+      const sliceWin = candles.slice(idx - lookback, idx);
+      upperSeries[idx] = Math.max(...sliceWin.map((b) => b.high));
+      lowerSeries[idx] = Math.min(...sliceWin.map((b) => b.low));
+    }
+    const overlays: EngineOverlayLine[] = [
+      { id: `${robot.id}_ch_high`, label: `Canal Sup (${lookback}v)`, color: "#38BDF8", dashed: true, values: upperSeries },
+      { id: `${robot.id}_ch_low`, label: `Canal Inf (${lookback}v)`, color: "#F59E0B", dashed: true, values: lowerSeries },
+    ];
+    if (closedCandles.length > lookback + 1) {
+      const win = closedCandles.slice(-(lookback + 1), -1);
+      const highest = Math.max(...win.map((b) => b.high));
+      const lowest = Math.min(...win.map((b) => b.low));
+      if (prevClosed.close <= highest && lastClosed.close > highest) return { direction: "BUY", reason: `Rompimento maxima ${lookback} velas (${lastClosed.close} > ${highest})`, overlays };
+      if (prevClosed.close >= lowest && lastClosed.close < lowest) return { direction: "SELL", reason: `Rompimento minima ${lookback} velas (${lastClosed.close} < ${lowest})`, overlays };
+      return { direction: "NONE", reason: `Dentro do canal ${lookback}v [${lowest} .. ${highest}]`, overlays };
+    }
+    return { direction: "NONE", reason: `Formando canal (${closedCandles.length}/${lookback + 1} velas)`, overlays };
+  },
+};
+
+registerStrategy(emaCrossStrategy);
+registerStrategy(rsiReversalStrategy);
+registerStrategy(breakoutStrategy);
 export function evaluateManagedRobot(input: {
   robot: PersistedManagedRobot;
   candles: NormalizedCandle[];
@@ -190,13 +275,16 @@ export function evaluateManagedRobot(input: {
   openPosition: EngineOpenPosition | null;
   dailyPnlBrl: number;
   hasPendingCommand: boolean;
+  tradesTodayCount?: number;
+  consecutiveLosses?: number;
   brokerSpec?: { tickSize?: number; digits?: number; volumeMin?: number; volumeMax?: number; volumeStep?: number } | null;
   now?: Date;
   overrideHHMM?: string;
 }): EngineEvaluationResult {
   const { robot, candles, resolvedSymbol, openPosition, dailyPnlBrl, hasPendingCommand } = input;
   const hhmm = input.overrideHHMM || getBrtHHMM(input.now ?? new Date());
-  if (robot.strategyType === "wdo_opening_zones") { return evaluateWdoOpeningZones({ ...input, hhmm }); }
+  const tradesTodayCount = Math.max(0, Math.trunc(Number(input.tradesTodayCount) || 0));
+  const consecutiveLosses = Math.max(0, Math.trunc(Number(input.consecutiveLosses) || 0));
 
   if (!Array.isArray(candles) || candles.length < 5) {
     return { decision: `Aguardando historico de candles (${candles?.length ?? 0} velas)`, directive: null, overlays: [] };
@@ -208,119 +296,62 @@ export function evaluateManagedRobot(input: {
   const formingCandle = candles.at(-1)!;
   const lastBarTime = Number(lastClosed.time || lastClosed.index || 0);
   const refPrice = formingCandle.close || lastClosed.close;
-
-  const overlays: EngineOverlayLine[] = [];
-  let rawTrigger: "BULLISH" | "BEARISH" | null = null;
-  let signalDetail = "";
-
-  if (robot.strategyType === "ema_cross") {
-    const maType = String(robot.params.maType || "EMA").toUpperCase() === "SMA" ? "SMA" : "EMA";
-    const fastP = Math.max(2, Number(robot.params.fastPeriod) || 9);
-    const slowP = Math.max(fastP + 1, Number(robot.params.slowPeriod) || 21);
-    const closes = candles.map((c) => c.close);
-    const fastSeries = maType === "SMA" ? calcSmaSeries(closes, fastP) : calcEmaSeries(closes, fastP);
-    const slowSeries = maType === "SMA" ? calcSmaSeries(closes, slowP) : calcEmaSeries(closes, slowP);
-    overlays.push(
-      { id: `${robot.id}_fast`, label: `${maType} ${fastP}`, color: "#38BDF8", values: fastSeries },
-      { id: `${robot.id}_slow`, label: `${maType} ${slowP}`, color: "#F59E0B", values: slowSeries }
-    );
-    const fPrev = fastSeries.at(closed.length - 2);
-    const sPrev = slowSeries.at(closed.length - 2);
-    const fLast = fastSeries.at(closed.length - 1);
-    const sLast = slowSeries.at(closed.length - 1);
-    if (fPrev != null && sPrev != null && fLast != null && sLast != null) {
-      if (fPrev <= sPrev && fLast > sLast) { rawTrigger = "BULLISH"; signalDetail = `Cruzamento alta ${maType}(${fastP}=${fLast.toFixed(1)}) > ${maType}(${slowP}=${sLast.toFixed(1)})`; }
-      else if (fPrev >= sPrev && fLast < sLast) { rawTrigger = "BEARISH"; signalDetail = `Cruzamento baixa ${maType}(${fastP}=${fLast.toFixed(1)}) < ${maType}(${slowP}=${sLast.toFixed(1)})`; }
-      else { signalDetail = `Sem cruzamento (${maType}${fastP}=${fLast.toFixed(1)} | ${maType}${slowP}=${sLast.toFixed(1)})`; }
-    } else {
-      signalDetail = `Calculando medias (${closed.length}/${slowP} velas)`;
-    }
-  } else if (robot.strategyType === "rsi_reversal") {
-    const rsiP = Math.max(2, Number(robot.params.rsiPeriod) || 14);
-    const oversold = Number(robot.params.oversold) || 30;
-    const overbought = Number(robot.params.overbought) || 70;
-    const rsiSeries = calcRsiSeries(candles.map((c) => c.close), rsiP);
-    const rPrev = rsiSeries.at(closed.length - 2);
-    const rLast = rsiSeries.at(closed.length - 1);
-    if (rPrev != null && rLast != null) {
-      if (rPrev < oversold && rLast >= oversold) { rawTrigger = "BULLISH"; signalDetail = `IFR(${rsiP}) saiu de sobrevenda (${rPrev.toFixed(1)} -> ${rLast.toFixed(1)})`; }
-      else if (rPrev > overbought && rLast <= overbought) { rawTrigger = "BEARISH"; signalDetail = `IFR(${rsiP}) saiu de sobrecompra (${rPrev.toFixed(1)} -> ${rLast.toFixed(1)})`; }
-      else { signalDetail = `IFR(${rsiP}) neutro em ${rLast.toFixed(1)} (faixa ${oversold}-${overbought})`; }
-    } else {
-      signalDetail = `Calculando IFR(${rsiP})`;
-    }
-  } else if (robot.strategyType === "breakout") {
-    const lookback = Math.max(2, Number(robot.params.lookbackBars) || 10);
-    const upperSeries: Array<number | null> = new Array(candles.length).fill(null);
-    const lowerSeries: Array<number | null> = new Array(candles.length).fill(null);
-    for (let idx = lookback; idx < candles.length; idx++) {
-      const sliceWin = candles.slice(idx - lookback, idx);
-      upperSeries[idx] = Math.max(...sliceWin.map((b) => b.high));
-      lowerSeries[idx] = Math.min(...sliceWin.map((b) => b.low));
-    }
-    overlays.push(
-      { id: `${robot.id}_ch_high`, label: `Canal Sup (${lookback}v)`, color: "#38BDF8", dashed: true, values: upperSeries },
-      { id: `${robot.id}_ch_low`, label: `Canal Inf (${lookback}v)`, color: "#F59E0B", dashed: true, values: lowerSeries }
-    );
-    if (closed.length > lookback + 1) {
-      const win = closed.slice(-(lookback + 1), -1);
-      const highest = Math.max(...win.map((b) => b.high));
-      const lowest = Math.min(...win.map((b) => b.low));
-      if (prevClosed.close <= highest && lastClosed.close > highest) { rawTrigger = "BULLISH"; signalDetail = `Rompimento maxima ${lookback} velas (${lastClosed.close} > ${highest})`; }
-      else if (prevClosed.close >= lowest && lastClosed.close < lowest) { rawTrigger = "BEARISH"; signalDetail = `Rompimento minima ${lookback} velas (${lastClosed.close} < ${lowest})`; }
-      else { signalDetail = `Dentro do canal ${lookback}v [${lowest} .. ${highest}]`; }
-    } else {
-      signalDetail = `Aguardando ${lookback + 2} velas para canal`;
-    }
-  }
-
-  if (hasPendingCommand) return { decision: "Comando em execucao no MT5 · aguardando ACK", directive: null, overlays };
-
-  if (robot.risk.closeTime && hhmm >= robot.risk.closeTime && openPosition) {
-    return { decision: `Zeragem por horario (${hhmm} >= ${robot.risk.closeTime})`, overlays, directive: { type: "CLOSE_MAGIC", symbol: resolvedSymbol, magicNumber: robot.magicNumber, barTime: lastBarTime, reason: `Zeragem compulsoria ${robot.risk.closeTime}` } };
-  }
-  if (robot.risk.maxDailyLossBrl > 0 && dailyPnlBrl <= -Math.abs(robot.risk.maxDailyLossBrl) && openPosition) {
-    return { decision: `Stop diario atingido (R$ ${dailyPnlBrl.toFixed(2)})`, overlays, directive: { type: "CLOSE_MAGIC", symbol: resolvedSymbol, magicNumber: robot.magicNumber, barTime: lastBarTime, reason: `Stop diario R$ ${dailyPnlBrl.toFixed(2)}` } };
-  }
-  if ((robot.risk.startTime && hhmm < robot.risk.startTime) || (robot.risk.endTime && hhmm > robot.risk.endTime)) {
-    return { decision: `Fora da janela operacional (${hhmm} | ${robot.risk.startTime}-${robot.risk.endTime})`, directive: null, overlays };
-  }
-  if (robot.risk.maxDailyLossBrl > 0 && dailyPnlBrl <= -Math.abs(robot.risk.maxDailyLossBrl)) {
-    return { decision: `Bloqueado: limite de perda diaria atingido (R$ ${dailyPnlBrl.toFixed(2)})`, directive: null, overlays };
-  }
-  const mapAction = (act: unknown, def: "BUY" | "SELL"): "COMPRA" | "VENDA" | null => {
-    const v = String(act || def).toUpperCase();
-    if (v === "BUY" || v === "COMPRA") return "COMPRA";
-    if (v === "SELL" || v === "VENDA") return "VENDA";
-    return null;
-  };
-  const rawSignal: "COMPRA" | "VENDA" | null =
-    rawTrigger === "BULLISH"
-      ? mapAction(robot.params.onBullishSignal, "BUY")
-      : rawTrigger === "BEARISH"
-        ? mapAction(robot.params.onBearishSignal, "SELL")
-        : null;
-
-  if (rawTrigger && !rawSignal) {
-    return { decision: `[${hhmm}] ${signalDetail} (gatilho configurado como Ignorar)`, directive: null, overlays };
-  }
-  if (!rawSignal) return { decision: `[${hhmm}] ${signalDetail}`, directive: null, overlays };
-  if (lastBarTime > 0 && robot.lastSignalBar === lastBarTime) return { decision: `[${hhmm}] Sinal ${rawSignal} ja executado neste candle`, directive: null, overlays };
-  if (openPosition && openPosition.side === rawSignal) return { decision: `[${hhmm}] Posicionado em ${rawSignal} · mantendo`, directive: null, overlays };
-
-  if (openPosition && openPosition.side !== rawSignal) {
-    if (robot.risk.reverseOnOpposite) {
-      return { decision: `[${hhmm}] Reversao (${openPosition.side} -> ${rawSignal}): encerrando posicao atual`, overlays, directive: { type: "CLOSE_MAGIC", symbol: resolvedSymbol, magicNumber: robot.magicNumber, barTime: lastBarTime, reason: `Reversao de sinal: ${signalDetail}` } };
-    }
-    return { decision: `[${hhmm}] Sinal ${rawSignal} ignorado (ja posicionado em ${openPosition.side})`, directive: null, overlays };
-  }
-
   const spec = resolveSymbolTickSpec(resolvedSymbol, refPrice, input.brokerSpec);
-  const safeVolume = snapVolumeToLot(Number(robot.risk.volume) || spec.volumeMin, spec);
-  const { sl, tp } = buildSlTp(resolvedSymbol, rawSignal, refPrice, robot.risk.stopPoints, robot.risk.takePoints, input.brokerSpec);
+
+  if (openPosition) {
+    const posAction = manageActivePosition({
+      robot,
+      symbol: resolvedSymbol,
+      openPosition,
+      dailyPnlBrl,
+      hhmm,
+      barTime: lastBarTime,
+      spec,
+      hasPendingCommand,
+      buildInitialSlTp: (side, entry) => buildSlTp(resolvedSymbol, side, entry, robot.risk.stopPoints, robot.risk.takePoints, input.brokerSpec),
+    });
+    if (posAction) return { decision: posAction.decision, directive: posAction.directive, overlays: [] };
+  }
+
+  if (robot.strategyType === "wdo_opening_zones") {
+    const zRes = evaluateWdoOpeningZones({ ...input, hhmm });
+    if (zRes.directive?.type === "OPEN_ORDER" && zRes.directive.side) {
+      const guard = checkPreTradeGuards({ robot, symbol: resolvedSymbol, hhmm, lastBarTime: zRes.directive.barTime, dailyPnlBrl, tradesTodayCount, defaultMaxTradesPerDay: 1, hasPendingCommand });
+      if (!guard.allowed) return { decision: guard.reason, directive: null, overlays: zRes.overlays };
+      zRes.directive.volume = computeManagedLotVolume(robot, spec, consecutiveLosses);
+    }
+    return zRes;
+  }
+
+  const strategy = getRegisteredStrategy(robot.strategyType);
+  if (!strategy) return { decision: `Estrategia nao registrada: ${robot.strategyType}`, directive: null, overlays: [] };
+
+  const sig = strategy.evaluate({ robot, candles, closedCandles: closed, lastClosed, prevClosed, formingCandle, spec, hhmm });
+  if (sig.direction === "NONE") return { decision: sig.reason, directive: null, overlays: sig.overlays };
+
+  const desiredSide: "COMPRA" | "VENDA" = sig.direction === "BUY" ? "COMPRA" : "VENDA";
+
+  if (openPosition) {
+    if (openPosition.side === desiredSide) return { decision: `Posicionado em ${openPosition.side} | ${sig.reason}`, directive: null, overlays: sig.overlays };
+    if (!robot.risk.reverseOnOpposite) return { decision: `Sinal ${desiredSide} ignorado (reversao desativada)`, directive: null, overlays: sig.overlays };
+    if (hasPendingCommand) return { decision: `Reversao para ${desiredSide} aguardando comando pendente`, directive: null, overlays: sig.overlays };
+    return {
+      decision: `Reversao para ${desiredSide}: ${sig.reason}`,
+      directive: { type: "CLOSE_MAGIC", symbol: resolvedSymbol, magicNumber: robot.magicNumber, barTime: lastBarTime, reason: `Reversao: ${sig.reason}` },
+      overlays: sig.overlays,
+    };
+  }
+
+  const guard = checkPreTradeGuards({ robot, symbol: resolvedSymbol, hhmm, lastBarTime, dailyPnlBrl, tradesTodayCount, defaultMaxTradesPerDay: strategy.defaultMaxTradesPerDay, hasPendingCommand });
+  if (!guard.allowed) return { decision: `${guard.reason} (${sig.reason})`, directive: null, overlays: sig.overlays };
+
+  const entry = sig.entryPrice ?? refPrice;
+  const { sl, tp } = buildSlTp(resolvedSymbol, desiredSide, entry, robot.risk.stopPoints, robot.risk.takePoints, input.brokerSpec);
+  const safeVolume = computeManagedLotVolume(robot, spec, consecutiveLosses);
+
   return {
-    decision: `[${hhmm}] ORDEM ${rawSignal}: ${signalDetail}`,
-    overlays,
-    directive: { type: "OPEN_ORDER", symbol: resolvedSymbol, magicNumber: robot.magicNumber, side: rawSignal, volume: safeVolume, sl, tp, barTime: lastBarTime, reason: signalDetail },
+    decision: `Entrada ${desiredSide} (${safeVolume}x): ${sig.reason}`,
+    directive: { type: "OPEN_ORDER", symbol: resolvedSymbol, magicNumber: robot.magicNumber, side: desiredSide, volume: safeVolume, entryPrice: entry, sl, tp, barTime: lastBarTime, reason: sig.reason },
+    overlays: sig.overlays,
   };
 }

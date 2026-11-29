@@ -254,7 +254,16 @@ function runManagedRobotsCycle(channelId: string, channel: LiveSyncChannel) {
       }
     }
     const brokerSpec = channel.symbolSpecs?.[resolvedSymbol] || channel.symbolSpecs?.[bot.symbol.toUpperCase()] || null;
-    const evalRes = evaluateManagedRobot({ robot: bot, candles, resolvedSymbol, openPosition, dailyPnlBrl, hasPendingCommand: hasActiveCommandForMagic(channelId, bot.magicNumber), brokerSpec });
+    const acctKey = channel.account?.login || channelId;
+    const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+    const botHist = getCachedPersistedTrades(acctKey).filter((t) => Number(t.magicNumber) === bot.magicNumber);
+    const tradesTodayCount = botHist.filter((t) => String(t.exitDate || "").startsWith(todayIso)).length;
+    let consecutiveLosses = 0;
+    for (let idx = botHist.length - 1; idx >= 0; idx--) {
+      if ((Number(botHist.at(idx)?.pnlBrl) || 0) < 0) consecutiveLosses++;
+      else break;
+    }
+    const evalRes = evaluateManagedRobot({ robot: bot, candles, resolvedSymbol, openPosition, dailyPnlBrl, hasPendingCommand: hasActiveCommandForMagic(channelId, bot.magicNumber), tradesTodayCount, consecutiveLosses, brokerSpec });
     if (evalRes.directive) {
       const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const created = enqueueCommand({ id: cmdId, channelId, magicNumber: bot.magicNumber, action: evalRes.directive.type, symbol: evalRes.directive.symbol, side: evalRes.directive.side, volume: evalRes.directive.volume, sl: evalRes.directive.sl, tp: evalRes.directive.tp, ttlSeconds: 15 });
