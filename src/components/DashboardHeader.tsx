@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Palette, Radio, Settings2 } from 'lucide-react';
 import { ThemeSettingsModal } from './ThemeSettingsModal';
 import type { AccountSnapshot, DashboardView } from '../types/trading';
