@@ -1734,6 +1734,11 @@ async function startServer() {
       const channelId = String(req.body?.channelId || "");
       const token = String(req.body?.token || "");
       const mode = req.body?.mode === "ea" ? "ea" : "service";
+      if (mode === "ea") {
+        const eaPath = path.join(__dirname, "mt5", "PainelSync_Executor.mq5");
+        const eaCode = fs.readFileSync(eaPath, "utf8");
+        return res.json({ ok: true, code: eaCode });
+      }
       const code = assemblePainelSyncMq5({ endpointUrl, channelId, token, mode });
       return res.json({ ok: true, code });
     } catch (err) {
