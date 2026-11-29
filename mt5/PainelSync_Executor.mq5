@@ -19,6 +19,7 @@ input bool   InpEnableEndOfDayClose   = true;  // Executar zeragem fim de dia (c
 
 input group "Diagnostico"
 input bool   InpShowChartHud          = true;  // Mostrar painel de status no grafico
+input int    InpHudFontSize           = 11;    // Tamanho da fonte do painel no grafico
 input bool   InpVerboseLog            = true;  // Logs detalhados na aba Experts
 
 struct PosRule {
@@ -37,10 +38,57 @@ string  g_lastCmdSummary = "Aguardando sinal do App...";
 string  g_lastCmdStatus  = "-";
 int     g_totalExecCount = 0;
 
+void ClearChartHud() {
+   ObjectsDeleteAll(0, "PS_HUD_");
+   Comment("");
+}
+
+void DrawHudLabel(const string name, const int x, const int y, const string text, const color clr, const int fsize, const bool bold = false) {
+   if(ObjectFind(0, name) < 0) {
+      ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   }
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetString(0, name, OBJPROP_FONT, bold ? "Segoe UI Semibold" : "Consolas");
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fsize);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   ObjectSetString(0, name, OBJPROP_TEXT, text);
+}
+
 void UpdateChartHud() {
-   if(!InpShowChartHud) { Comment(""); return; }
+   if(!InpShowChartHud) { ClearChartHud(); return; }
+   int fs = MathMax(9, MathMin(18, InpHudFontSize));
+   int rowH = fs + 8;
+   int padX = 14, padY = 12, startX = 14, startY = 24;
+   int boxW = MathMax(460, fs * 46);
+   int boxH = padY * 2 + rowH * 5 + 6;
+
+   if(ObjectFind(0, "PS_HUD_BG") < 0) {
+      ObjectCreate(0, "PS_HUD_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_BACK, false);
+      ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_HIDDEN, true);
+   }
+   ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_XDISTANCE, startX);
+   ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_YDISTANCE, startY);
+   ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_XSIZE, boxW);
+   ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_YSIZE, boxH);
+   ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_BGCOLOR, C'15,20,28');
+   ObjectSetInteger(0, "PS_HUD_BG", OBJPROP_BORDER_COLOR, C'45,58,78');
+
    bool algoOn = (bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && (bool)MQLInfoInteger(MQL_TRADE_ALLOWED);
-   Comment("=== PAINEL SYNC · EA EXECUTOR ===\nAlgoTrading: " + (algoOn ? "ATIVO (OK)" : "BLOQUEADO" ) + " | Entradas App: " + (InpAllowNewEntries ? "LIBERADAS" : "PAUSADAS") + "\nGestao Tick-a-Tick: " + (InpEnableLocalManagement ? "ON" : "OFF") + " | Regras ativas: " + IntegerToString(ArraySize(g_rules)) + " | Execucoes: " + IntegerToString(g_totalExecCount) + "\nUltimo Comando: " + g_lastCmdSummary + "\nResultado: " + g_lastCmdStatus);
+   int x = startX + padX, y = startY + padY;
+   DrawHudLabel("PS_HUD_L1", x, y, "PAINEL SYNC · EA EXECUTOR GERAL", C'56,189,248', fs + 1, true);
+   DrawHudLabel("PS_HUD_L2", x, y + rowH + 2, "AlgoTrading: " + (algoOn ? "ATIVO (OK)" : "BLOQUEADO") + "   |   Entradas App: " + (InpAllowNewEntries ? "LIBERADAS" : "PAUSADAS"), algoOn ? C'74,222,128' : C'248,113,113', fs);
+   DrawHudLabel("PS_HUD_L3", x, y + rowH * 2 + 2, "Gestao Tick-a-Tick: " + (InpEnableLocalManagement ? "ON" : "OFF") + "   |   Regras: " + IntegerToString(ArraySize(g_rules)) + "   |   Execucoes: " + IntegerToString(g_totalExecCount), C'203,213,225', fs);
+   DrawHudLabel("PS_HUD_L4", x, y + rowH * 3 + 2, "Ultimo Comando: " + g_lastCmdSummary, C'250,204,21', fs);
+   DrawHudLabel("PS_HUD_L5", x, y + rowH * 4 + 2, "Resultado: " + g_lastCmdStatus, C'148,163,184', fs);
+   ChartRedraw(0);
 }
 
 string ExtractStr(const string json, const string key) {
@@ -307,7 +355,7 @@ int OnInit() {
 }
 
 void OnDeinit(const int reason) {
-   Comment("");
+   ClearChartHud();
    EventKillTimer();
    GlobalVariableDel("PS_EXECUTOR_ALIVE");
    GlobalVariableDel("PS_EXECUTOR_CHART_ID");
