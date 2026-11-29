@@ -215,9 +215,12 @@ function pushPairingEvent(
 function resolveManagedSymbol(channel: LiveSyncChannel, rawSymbol: string): string {
   const sym = String(rawSymbol || "").trim().toUpperCase();
   if (!sym) return "WIN$";
-  if (sym.endsWith("$") && channel.activeContracts) {
-    const active = channel.activeContracts[sym.slice(0, -1)];
-    if (active) return active.toUpperCase();
+  if (channel.activeContracts) {
+    const cleanRoot = sym.replace(/[\$@].*$/, "");
+    if ((sym === cleanRoot && (cleanRoot === "WIN" || cleanRoot === "WDO" || cleanRoot === "IND" || cleanRoot === "DOL")) || sym.includes("$") || sym.includes("@")) {
+      const active = channel.activeContracts[cleanRoot];
+      if (active) return active.toUpperCase();
+    }
   }
   return sym;
 }
