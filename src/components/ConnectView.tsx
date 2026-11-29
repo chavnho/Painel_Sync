@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import React from 'react';
 import { Check, Copy, Info, Trash2 } from 'lucide-react';
 import type { DashboardTelemetry, PairingAttemptEvent } from '../types/trading';
@@ -11,6 +12,8 @@ interface ConnectViewProps {
   creds: { channelId: string; token: string };
 }
 export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSession, creds }: ConnectViewProps) {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => { const id = window.setInterval(() => setNowMs(Date.now()), 1000); return () => window.clearInterval(id); }, []);
   const [copiedField, setCopiedField] = React.useState<'channelId' | 'token' | 'endpoint' | 'eaCode' | null>(null);
   const [mqlMode, setMqlMode] = React.useState<'ea' | 'service'>('ea');
   const [logFilter, setLogFilter] = React.useState<'all' | 'orders' | 'positions' | 'connection' | 'server'>('all');
@@ -95,27 +98,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
               {copiedField === 'eaCode' ? 'Código copiado!' : mqlMode === 'service' ? 'Copiar código do Serviço (Painel_Sync.mq5)' : 'Copiar código do EA (Painel_Sync.mq5)'}
             </button>
           </div>
-          <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-300">Status do Stream</h3>
-                <div className="flex items-center gap-2">
-                  <span className={`w-2.5 h-2.5 rounded-full ${streamStatus === 'listening' ? 'bg-emerald-500 animate-pulse' : streamStatus === 'error' ? 'bg-rose-500/75' : 'bg-blue-500'}`} />
-                  <span className={`text-xs font-mono font-bold ${statusColor[streamStatus]}`}>{streamStatus.toUpperCase()}</span>
-                </div>
-              </div>
-              <div className="divide-y divide-[#1E2633] text-xs [&>div]:py-2 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
-                <div className="flex justify-between"><span className="text-gray-400">Canal Ativo:</span><span className="font-mono text-gray-200">{creds.channelId}</span></div>
-                <div className="flex justify-between"><span className="text-gray-400">Última Recepção:</span><span className="font-mono text-gray-200">{telemetry?.serverReceivedAt ? new Date(telemetry.serverReceivedAt).toLocaleTimeString('pt-BR') : 'Aguardando EA'}</span></div>
-              </div>
-            </div>
-            <div className="pt-2 border-t border-[#1E2633]">
-              <p className="text-[11px] text-gray-500 mb-1">Endpoint Stream SSE:</p>
-              <code className="block p-2 bg-[#090D12] rounded border border-[#1E2633] break-all text-[10px] text-emerald-400">{`${endpointUrl}/api/mt5-sync/${creds.channelId}/stream?token=${creds.token}`}</code>
-            </div>
-          </div>
-        </div>
-        <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
+          <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
           <h2 className="text-lg font-semibold flex items-center gap-2"><Info className="w-5 h-5 text-gray-400" />Conta MT5</h2>
           {telemetry?.account ? (
             <div className="divide-y divide-[#1E2633] text-sm [&>div]:py-2 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
@@ -127,6 +110,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
               {telemetry.account.margin > 0 && (<div className="flex justify-between"><span className="text-gray-400">Margem Retida:</span><span className="font-mono text-amber-400">R$ {telemetry.account.margin.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span></div>)}
             </div>
           ) : (<div className="text-sm text-gray-500 italic">Aguardando dados da conta...</div>)}
+          </div>
         </div>
         <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633]">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">

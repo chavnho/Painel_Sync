@@ -369,7 +369,7 @@ export function BuySellAnalyticsView({
                       width={w}
                       height={Math.max(2, barLen)}
                       rx={2}
-                      fill={bucket.netPnl === 0 ? '#334155' : isPos ? '#10B981' : '#EF4444'}
+                      fill={bucket.netPnl === 0 ? 'var(--color-border-strong, #334155)' : isPos ? 'var(--color-profit)' : 'var(--color-loss)'}
                       opacity={bucket.netPnl === 0 ? 0.35 : 0.85}
                     />
                     {bucket.netPnl !== 0 && (

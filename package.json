@@ -1,15 +1,16 @@
 {
   "name": "painel-sync-mt5",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.8.1",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
-    "build": "vite build",
+    "build": "node mt5/build-mq5.mjs && vite build",
     "preview": "vite preview",
     "clean": "node -e \"for (const p of ['dist', 'server.js']) fs.rmSync(p, { recursive: true, force: true })\"",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "build:mq5": "node mt5/build-mq5.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -572,7 +572,8 @@ function buildSnapshotResponse(channelId: string, channel: LiveSyncChannel) {
     robots,
     symbols: channel.symbols,
     activeContracts: channel.activeContracts,
-    serverReceivedAt: new Date(channel.updatedAtMs).toISOString(),
+    serverReceivedAt: channel.lastEaHeartbeatMs ? new Date(channel.lastEaHeartbeatMs).toISOString() : null,
+    eaStopped: Boolean(channel.eaStopped),
     pairingEvents: channel.pairingEvents,
   };
 }
@@ -935,6 +936,22 @@ async function startServer() {
     const body = req.body;
     //console.log("[Debug] Request Body:", JSON.stringify(body));
 
+    if (body && typeof body === "object" && body.event === "SERVICE_STOPPED") {
+      channel.lastEaHeartbeatMs = undefined;
+      channel.eaStopped = true;
+      channel.updatedAtMs = Date.now();
+      pushPairingEvent(channel, {
+        outcome: "info",
+        httpStatus: 200,
+        source: "mt5",
+        category: "connection",
+        summary: "Serviço / EA MT5 encerrado",
+        detail: "O conector informou encerramento no terminal MetaTrader 5.",
+      });
+      res.json({ ok: true, stopped: true });
+      return;
+    }
+
     if (!body || typeof body !== "object") {
       pushPairingEvent(channel, {
         outcome: "error",
@@ -947,7 +964,9 @@ async function startServer() {
       return;
     }
 
-    const serverReceivedAt = new Date().toISOString();
+    channel.lastEaHeartbeatMs = Date.now();
+    channel.eaStopped = false;
+    const serverReceivedAt = new Date(channel.lastEaHeartbeatMs).toISOString();
 
     if (body.pingTest === true) {
       pushPairingEvent(channel, {
@@ -1434,7 +1453,7 @@ async function startServer() {
     const channelId = String(req.params.channelId || "").trim();
     const token = extractSyncToken(req);
     const channel = channelId.length >= 4 && token.length >= 6 ? getOrCreateChannel(channelId, token) : null;
-    if (!channel) { res.status(403).json({ error: "Token invalido." }); return; }
+    if (!channel) { res.status(403).json({ error: "Token inválido." }); return; }
     const rawSym = String(req.query.symbol || "WIN$").trim().toUpperCase();
     const resolved = resolveManagedSymbol(channel, rawSym);
     const brokerSpec = channel.symbolSpecs?.[resolved] || channel.symbolSpecs?.[rawSym] || null;
@@ -1446,7 +1465,7 @@ async function startServer() {
     const channelId = String(req.params.channelId || "").trim();
     const token = extractSyncToken(req);
     const channel = channelId.length >= 4 && token.length >= 6 ? getOrCreateChannel(channelId, token) : null;
-    if (!channel) { res.status(403).json({ error: "Token invalido." }); return; }
+    if (!channel) { res.status(403).json({ error: "Token inválido." }); return; }
     res.json({ ok: true, robots: listManagedRobots(channelId) });
   });
 
@@ -1454,7 +1473,7 @@ async function startServer() {
     const channelId = String(req.params.channelId || "").trim();
     const token = extractSyncToken(req);
     const channel = channelId.length >= 4 && token.length >= 6 ? getOrCreateChannel(channelId, token) : null;
-    if (!channel) { res.status(403).json({ error: "Token invalido." }); return; }
+    if (!channel) { res.status(403).json({ error: "Token inválido." }); return; }
     const b = req.body || {};
     const tfRaw = String(b.timeframe || "M5").toUpperCase();
     const timeframe = (["M1", "M5", "M15", "M30", "H1"].includes(tfRaw) ? tfRaw : "M5") as "M1" | "M5" | "M15" | "M30" | "H1";
@@ -1488,7 +1507,7 @@ async function startServer() {
     const robotId = String(req.params.robotId || "").trim();
     const token = extractSyncToken(req);
     const channel = channelId.length >= 4 && token.length >= 6 ? getOrCreateChannel(channelId, token) : null;
-    if (!channel) { res.status(403).json({ error: "Token invalido." }); return; }
+    if (!channel) { res.status(403).json({ error: "Token inválido." }); return; }
     const updated = updateManagedRobot(channelId, robotId, req.body || {});
     if (!updated) { res.status(404).json({ error: "Robo nao encontrado." }); return; }
     res.json({ ok: true, robot: updated });
@@ -1499,7 +1518,7 @@ async function startServer() {
     const robotId = String(req.params.robotId || "").trim();
     const token = extractSyncToken(req);
     const channel = channelId.length >= 4 && token.length >= 6 ? getOrCreateChannel(channelId, token) : null;
-    if (!channel) { res.status(403).json({ error: "Token invalido." }); return; }
+    if (!channel) { res.status(403).json({ error: "Token inválido." }); return; }
     deleteManagedRobot(channelId, robotId);
     res.json({ ok: true });
   });
@@ -1665,7 +1684,7 @@ async function startServer() {
     const channel = mt5Channels.get(channelId);
     const token = String(req.header("x-sync-token") || req.query.token || "").trim();
     if (!channel || !token || channel.token !== token) { res.status(401).json({ error: "Nao autorizado." }); return; }
-    if (!Number.isFinite(magicNumber)) { res.status(400).json({ error: "MagicNumber invalido." }); return; }
+    if (!Number.isFinite(magicNumber)) { res.status(400).json({ error: "MagicNumber inválido." }); return; }
     const hidden = Boolean(req.body?.hidden);
     const accountKey = channel.account?.login || channelId;
     setRobotHiddenPreference(accountKey, magicNumber, hidden); if (accountKey !== channelId) setRobotHiddenPreference(channelId, magicNumber, hidden);

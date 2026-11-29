@@ -70,7 +70,7 @@
   color: var(--color-profit) !important;
 }
 
-.text-rose-400, .text-red-400 {
+.text-rose-400, .text-red-400, .text-rose-400\/90 {
   color: var(--color-loss) !important;
 }
 
