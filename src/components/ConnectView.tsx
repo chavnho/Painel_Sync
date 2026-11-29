@@ -56,7 +56,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
       window.setTimeout(() => setCopiedField(null), 1500);
     }
   };
-  const handlePingExecutor = async () => { setPingLoading(true); setPingMsg('Enviando PING ao EA Executor...'); try { const res = await sendRemoteCommand(creds.channelId, creds.token, { action: 'PING_EXECUTOR', magicNumber: 261101, symbol: 'WIN$N' }); setPingMsg(res.ok ? 'PING enviado! Confira o HUD no grafico do MT5.' : (res.message || 'Falha ao enviar PING (reinicie npm run dev se acabou de atualizar)')); } catch (e) { setPingMsg(e instanceof Error ? e.message : String(e)); } finally { setPingLoading(false); } };
+  const handlePingExecutor = async () => { setPingLoading(true); setPingMsg('Enviando PING ao EA Executor...'); try { const res = await sendRemoteCommand(creds.channelId, creds.token, { action: 'PING_EXECUTOR', magicNumber: 261101, symbol: 'WIN$N' }); setPingMsg((res?.ok || Boolean(res?.id)) ? 'PING enviado (' + (res.id || 'OK') + ')! Confira o HUD no grafico do MT5.' : (res.message || 'Falha ao enviar PING')); } catch (e) { setPingMsg(e instanceof Error ? e.message : String(e)); } finally { setPingLoading(false); } };
   const statusColor = { connecting: 'text-blue-400', listening: 'text-emerald-400', error: 'text-rose-400' } as const;
 
   return (
