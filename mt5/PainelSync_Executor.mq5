@@ -7,8 +7,18 @@
 #property version   "1.00"
 #property description "Executor Geral do Painel Sync: executa sinais do App e gerencia posicoes tick-a-tick (BE, Trailing, Zeragem)"
 
-input bool   InpRequireHardStop = false; // Exigir Stop Loss fisico em toda entrada
-input int    InpDeviationPoints = 50;    // Desvio maximo (pontos)
+input group "Execucao & Seguranca"
+input bool   InpAllowNewEntries       = true;  // Permitir novas entradas vindas do App
+input bool   InpRequireHardStop       = false; // Exigir Stop Loss fisico em toda entrada
+input int    InpDeviationPoints       = 50;    // Desvio maximo / slippage (pontos)
+input int    InpMaxSpreadTicks        = 0;     // Spread maximo em ticks (0 = desligado)
+
+input group "Gestao Local Tick-a-Tick"
+input bool   InpEnableLocalManagement = true;  // Gerenciar SL/TP orfao, Break-Even e Trailing
+input bool   InpEnableEndOfDayClose   = true;  // Executar zeragem fim de dia (closeTime)
+
+input group "Diagnostico"
+input bool   InpVerboseLog            = true;  // Logs detalhados na aba Experts
 
 struct PosRule {
    long   magic;
@@ -140,6 +150,7 @@ void ExecuteJsonCommand(const string obj) {
    }
 
    if(act == "OPEN_ORDER") {
+      if(!InpAllowNewEntries) { WriteAckFile(id, false, 0, 0, 10016, "Bloqueado no EA: InpAllowNewEntries=false"); return; }
       if(sym == "" || vol <= 0.0) { WriteAckFile(id, false, 0, 0, 10013, "Invalidos"); return; }
       if(InpRequireHardStop && sl <= 0.0) { WriteAckFile(id, false, 0, 0, 10016, "Bloqueado: SL obrigatorio"); return; }
       if(tMg > 0) {
@@ -152,6 +163,11 @@ void ExecuteJsonCommand(const string obj) {
       }
       SymbolSelect(sym, true);
       int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      if(InpMaxSpreadTicks > 0) {
+         double tkSz = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+         double sprd = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
+         if(tkSz > 0.0 && sprd > InpMaxSpreadTicks * tkSz + tkSz * 0.1) { WriteAckFile(id, false, 0, 0, 10016, "Bloqueado: spread acima de InpMaxSpreadTicks"); return; }
+      }
       double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP), minV = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN), maxV = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
       if(step > 0.0) vol = MathRound(vol / step) * step;
       if(minV > 0.0 && vol < minV) vol = minV;
@@ -213,7 +229,7 @@ void ManagePositionsOnTick() {
       if(idx < 0) continue;
 
       PosRule rule = g_rules[idx];
-      if(rule.closeTime != "" && StringLen(rule.closeTime) == 5 && nowHHMM >= rule.closeTime) {
+      if(InpEnableEndOfDayClose && rule.closeTime != "" && StringLen(rule.closeTime) == 5 && nowHHMM >= rule.closeTime) {
          uint rc = 0; string m = "";
          if(CloseTicket(tk, rc, m)) Print("PainelSync_Executor: Zeragem fim de dia #", tk, " (", nowHHMM, " >= ", rule.closeTime, ")");
          continue;
