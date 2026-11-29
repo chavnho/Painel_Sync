@@ -181,7 +181,7 @@ export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewP
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-lg bg-sky-950/40 border border-sky-500/30 text-[11px] font-medium text-sky-300">
-            Nasce no Simulador com MagicNumber automático AAMMNN
+            Nasce no Simulador · MagicNumber AAMMNN aplicado ao promover para Produção
           </span>
         </div>
 
