@@ -108,6 +108,7 @@ void CleanupTempSymbols(const string keepSym, const int minIdleCycles)
          }
       }
    }
+}
 
 void FetchPendingRequest()
 {

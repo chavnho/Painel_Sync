@@ -42,7 +42,7 @@ void SendCommandAck(const string id, const bool ok, const ulong oTk, const ulong
    string h = "Content-Type: application/json\r\nX-Sync-Token: " + InpToken + "\r\n";
    string m = msg; StringReplace(m, "\\", "/"); StringReplace(m, "\"", "'");
    string p = "{\"ok\":" + (ok ? "true" : "false") + ",\"orderTicket\":\"" + (oTk > 0 ? IntegerToString((long)oTk) : "") + "\",\"positionTicket\":\"" + (pTk > 0 ? IntegerToString((long)pTk) : "") + "\",\"retcode\":" + IntegerToString((int)rc) + ",\"message\":\"" + m + "\"}";
-   char post, res; string rH = "";
+   char post[], res[]; string rH = "";
    int len = StringToCharArray(p, post, 0, WHOLE_ARRAY, CP_UTF8); if(len > 0) ArrayResize(post, len - 1);
    WebRequest("POST", u, h, 3000, post, res, rH);
 }
@@ -82,7 +82,7 @@ void ExecuteRemoteCommand(const string obj) {
 
    if(act == "CLOSE_MAGIC") {
       if(tPos > 0) { uint rc = 0; string m = ""; bool ok = ClosePosTk(tPos, rc, m); SendCommandAck(id, ok, 0, tPos, rc, ok ? "Zerada" : m); return; }
-      ulong tks;
+      ulong tks[];
       for(int i = PositionsTotal() - 1; i >= 0; i--) { ulong tk = PositionGetTicket(i); if(tk == 0) continue; long pm = PositionGetInteger(POSITION_MAGIC); if(tMg >= 0 && pm != tMg) continue; if(tMg < 0 && pm == 0 && !InpIncludeManual) continue; if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue; int n = ArraySize(tks); ArrayResize(tks, n + 1); tks[n] = tk; }
       int c = 0, fail = 0; uint lrc = 10009; string lm = "Nenhuma posicao";
       for(int k = 0; k < ArraySize(tks); k++) { if(ClosePosTk(tks[k], lrc, lm)) c++; else fail++; }
@@ -91,10 +91,10 @@ void ExecuteRemoteCommand(const string obj) {
    if(act == "CANCEL_ORDERS" || act == "CLOSE_ALL") {
       int c = 0, failP = 0, ca = 0, failO = 0; uint rc = 10009; string m = "";
       if(act == "CLOSE_ALL") {
-         ulong ap; for(int i = PositionsTotal() - 1; i >= 0; i--) { ulong tk = PositionGetTicket(i); if(tk == 0) continue; long pm = PositionGetInteger(POSITION_MAGIC); if(tMg >= 0 && pm != tMg) continue; if(tMg < 0 && pm == 0 && !InpIncludeManual) continue; if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue; int n = ArraySize(ap); ArrayResize(ap, n + 1); ap[n] = tk; }
+         ulong ap[]; for(int i = PositionsTotal() - 1; i >= 0; i--) { ulong tk = PositionGetTicket(i); if(tk == 0) continue; long pm = PositionGetInteger(POSITION_MAGIC); if(tMg >= 0 && pm != tMg) continue; if(tMg < 0 && pm == 0 && !InpIncludeManual) continue; if(sym != "" && PositionGetString(POSITION_SYMBOL) != sym) continue; int n = ArraySize(ap); ArrayResize(ap, n + 1); ap[n] = tk; }
          for(int k = 0; k < ArraySize(ap); k++) { if(ClosePosTk(ap[k], rc, m)) c++; else failP++; }
       }
-      ulong ao; for(int i = OrdersTotal() - 1; i >= 0; i--) { ulong ot = OrderGetTicket(i); if(ot == 0 || !OrderSelect(ot)) continue; long om = OrderGetInteger(ORDER_MAGIC); if(tMg >= 0 && om != tMg) continue; if(tMg < 0 && om == 0 && !InpIncludeManual) continue; if(sym != "" && OrderGetString(ORDER_SYMBOL) != sym) continue; int n = ArraySize(ao); ArrayResize(ao, n + 1); ao[n] = ot; }
+      ulong ao[]; for(int i = OrdersTotal() - 1; i >= 0; i--) { ulong ot = OrderGetTicket(i); if(ot == 0 || !OrderSelect(ot)) continue; long om = OrderGetInteger(ORDER_MAGIC); if(tMg >= 0 && om != tMg) continue; if(tMg < 0 && om == 0 && !InpIncludeManual) continue; if(sym != "" && OrderGetString(ORDER_SYMBOL) != sym) continue; int n = ArraySize(ao); ArrayResize(ao, n + 1); ao[n] = ot; }
       for(int k = 0; k < ArraySize(ao); k++) { MqlTradeRequest r; MqlTradeResult s; ZeroMemory(r); ZeroMemory(s); r.action = TRADE_ACTION_REMOVE; r.order = ao[k]; bool okR = OrderSend(r, s); if(okR && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED)) ca++; else { failO++; rc = s.retcode; m = s.comment; } }
       bool okAll = (failP == 0 && failO == 0);
       SendCommandAck(id, okAll, 0, 0, okAll ? 10009 : rc, "Zerado: " + IntegerToString(c) + " pos, " + IntegerToString(ca) + " ord"); return;

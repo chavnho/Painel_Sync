@@ -239,7 +239,7 @@ export function aggregateCandles(candles: LiveCandle[], factor: number, baseTfSe
 }
 
 export async function fetchAssembledPainelSyncMql5({ endpointUrl, token, channelId = '', mode = 'service' }: { endpointUrl: string; token: string; channelId?: string; mode?: 'ea' | 'service' }): Promise<string> {
-  const res = await fetch(`${API_BASE_URL}/api/mt5-sync/assemble-mql5`, {
+  const res = await fetch(`${API_BASE_URL}/api/assemble-mql5`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ endpointUrl, token, channelId, mode }),

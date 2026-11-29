@@ -156,8 +156,3 @@ string TimeframeToShortString(ENUM_TIMEFRAMES period)
       default:         return "M5";
    }
 }
-//'@
-//Add-Content -Path "Painel_Sync.mq5" -Value $parte2 -Encoding UTF8
-//Write-Host "Painel_Sync.mq5 finalizado com sucesso!" -ForegroundColor Green
-
-

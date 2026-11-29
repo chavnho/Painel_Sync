@@ -1697,6 +1697,19 @@ async function startServer() {
 
   // --- Static Files and Vite Middleware (Last) ---
 
+  app.post("/api/assemble-mql5", (req, res) => {
+    try {
+      const endpointUrl = String(req.body?.endpointUrl || "http://127.0.0.1:3000");
+      const channelId = String(req.body?.channelId || "");
+      const token = String(req.body?.token || "");
+      const mode = req.body?.mode === "ea" ? "ea" : "service";
+      const code = assemblePainelSyncMq5({ endpointUrl, channelId, token, mode });
+      return res.json({ ok: true, code });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -1731,19 +1744,6 @@ async function startServer() {
       console.warn(`[SQLite Backup] Falha: ${res.error}`);
     }
   }, SIX_HOURS_MS);
-
-  app.post("/api/mt5-sync/assemble-mql5", (req, res) => {
-    try {
-      const endpointUrl = String(req.body?.endpointUrl || "http://127.0.0.1:3000");
-      const channelId = String(req.body?.channelId || "");
-      const token = String(req.body?.token || "");
-      const mode = req.body?.mode === "ea" ? "ea" : "service";
-      const code = assemblePainelSyncMq5({ endpointUrl, channelId, token, mode });
-      return res.json({ ok: true, code });
-    } catch (err) {
-      return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
-    }
-  });
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Painel Sync MT5 server running on http://0.0.0.0:${PORT}`);
