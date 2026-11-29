@@ -71,6 +71,26 @@ void LogAccountStateChanges()
 
 void SendAccountAndRobotsTelemetry()
 {
+   int idlePosTotal = PositionsTotal();
+   int idleOrdTotal = OrdersTotal();
+   long lastDealTicket = 0;
+   MqlDateTime dtIdle;
+   TimeToStruct(TimeCurrent(), dtIdle);
+   dtIdle.hour = 0; dtIdle.min = 0; dtIdle.sec = 0;
+   if(HistorySelect(StructToTime(dtIdle), TimeCurrent()))
+   {
+      int dTot = HistoryDealsTotal();
+      if(dTot > 0) lastDealTicket = (long)HistoryDealGetTicket(dTot - 1);
+   }
+   bool stateIdle = (idlePosTotal == 0 && idleOrdTotal == 0 && lastDealTicket == g_lastDealTicket);
+   if(stateIdle && (TimeLocal() - g_lastTelemetryFullAt) < (int)MathMax(1, InpTelemetryRefreshSec))
+   {
+      SendHeartbeat();
+      return;
+   }
+   g_lastDealTicket = lastDealTicket;
+   g_lastTelemetryFullAt = TimeLocal();
+
    RobotSummary robots[];
    int robotCount = 0;
 

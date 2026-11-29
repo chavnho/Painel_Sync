@@ -17,6 +17,7 @@ input string          InpToken               = "tk_4r7ay6gleb3jtko69d";    // To
 
 input group "=== 2. Sincronizacao e Historico ==="
 input int             InpSyncIntervalSec     = 2;                       // Intervalo de Envio (segundos)
+input int             InpTelemetryRefreshSec = 5;                       // Reenvio completo da telemetria mesmo sem mudanca (s)
 input int             InpFastFeedMs          = 200;                     // Pulso Rapido do Grafico em Foco (ms, 0 = off)
 input int             InpMaxChartBars        = 1000;                    // Maximo de Candles por Grafico
 input int             InpHistoryBackfillDays = 90;                      // Dias de Historico Retroativo (0 = desativa)
@@ -61,6 +62,8 @@ string   g_focusSymbol = "";
 string   g_focusTimeframe = "";
 string   g_lastFastSig = "";
 uint     g_fastBackoffUntilMs = 0;
+long     g_lastDealTicket = 0;
+datetime g_lastTelemetryFullAt = 0;
 
 int FindJsonClosingDelim(const string src, const int startIdx, const ushort openCh, const ushort closeCh)
 {

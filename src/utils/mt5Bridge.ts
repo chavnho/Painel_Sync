@@ -170,10 +170,10 @@ export async function syncCandlesWithMt5(
   token: string,
   symbol: string,
   timeframe: string,
-  options: { timeoutMs?: number; intervalMs?: number; force?: boolean; signal?: AbortSignal; isManualRequest?: boolean; date?: string; bars?: number } = {}
+  options: { timeoutMs?: number; intervalMs?: number; force?: boolean; signal?: AbortSignal; isManualRequest?: boolean; date?: string; bars?: number; minBars?: number } = {}
 ): Promise<Array<LiveCandle>> {
   const isRangeRequest = typeof options.date === 'string' && options.date.startsWith('from:');
-  const { timeoutMs = isRangeRequest ? 30000 : 15000, intervalMs = 1000, force = false, signal, isManualRequest, date, bars } = options;
+  const { timeoutMs = isRangeRequest ? 30000 : 15000, intervalMs = 1000, force = false, signal, isManualRequest, date, bars, minBars = 0 } = options;
 
   if (signal?.aborted) return new Array<LiveCandle>();
 
@@ -184,8 +184,9 @@ export async function syncCandlesWithMt5(
     return `${first?.time}:${last?.time}:${arr.length}:${last?.open}:${last?.high}:${last?.low}:${last?.close}:${last?.volume}`;
   };
 
+  const requiredBars = Math.max(1, Math.floor(minBars));
   const initialCached = await tryFetchCandles(channelId, token, symbol, timeframe, signal, date);
-  if (!force && initialCached && initialCached.length > 0) {
+  if (!force && initialCached && initialCached.length >= requiredBars) {
     return initialCached;
   }
   const prevSig = force ? getSig(initialCached) : '';
@@ -201,7 +202,8 @@ export async function syncCandlesWithMt5(
     const candles = await tryFetchCandles(channelId, token, symbol, timeframe, signal, date);
     if (candles && candles.length > 0) {
       latestCandles = candles;
-      if (!force || getSig(candles) !== prevSig) {
+      const enoughBars = candles.length >= requiredBars;
+      if (enoughBars && (!force || getSig(candles) !== prevSig)) {
         return candles;
       }
     }

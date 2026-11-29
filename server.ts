@@ -6,7 +6,7 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { PendingRequest, PairingAttemptEvent, LiveSyncChannel, NormalizedCandle} from "./types";
-import { persistExecutedTrades, loadPersistedTradesForAccount, setRobotHiddenPreference, loadHiddenMagicsForAccount, enqueueCommand, pollAndDispatchPendingCommands, acknowledgeCommand, listRecentCommands, listManagedRobots, createManagedRobot, updateManagedRobot, markManagedRobotSignal, updateManagedRobotDecision, deleteManagedRobot, hasActiveCommandForMagic } from "./src/db/tradesDb";
+import { persistExecutedTrades, loadPersistedTradesForAccount, setRobotHiddenPreference, loadHiddenMagicsForAccount, enqueueCommand, pollAndDispatchPendingCommands, acknowledgeCommand, listRecentCommands, listManagedRobots, createManagedRobot, updateManagedRobot, markManagedRobotSignal, updateManagedRobotDecision, deleteManagedRobot, hasActiveCommandForMagic, saveChannelAccountState, loadChannelAccountState, upsertDiscoveredMt5Robots, loadDiscoveredMt5Robots } from "./src/db/tradesDb";
 import { evaluateManagedRobot, resolveSymbolTickSpec, snapVolumeToLot } from "./src/engine/robotEngine";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -517,6 +517,12 @@ function buildSnapshotResponse(channelId: string, channel: LiveSyncChannel) {
 
   // Garante que robôs presentes no histórico SQLite (mesmo sem trades hoje) apareçam no painel
   const robotsMap = new Map(channel.robots);
+  for (const dbBot of loadDiscoveredMt5Robots(channelId)) {
+    const rId = dbBot.robotId || `mt5_magic_${dbBot.magicNumber}`;
+    if (!robotsMap.has(rId)) {
+      robotsMap.set(rId, { robotId: rId, robotName: dbBot.robotName || `Robo #${dbBot.magicNumber}`, name: dbBot.robotName || `Robo #${dbBot.magicNumber}`, magicNumber: dbBot.magicNumber, symbol: dbBot.symbol, timeframe: dbBot.timeframe || "M5", status: "Inativo", lastUpdate: dbBot.lastSeenAt, position: null, pendingOrders: [], candles: [], trades: [], historyTrades: [], realizedPnlBrl: 0, floatingPnlBrl: 0, dailyPnlBrl: 0 } as unknown as LiveSyncChannel["robots"] extends Map<string, infer V> ? V : never);
+    }
+  }
   for (const pt of persistedAll) {
     const rId = `mt5_magic_${pt.magicNumber}`;
     if (!robotsMap.has(rId)) {
@@ -637,7 +643,7 @@ async function startServer() {
     const created: LiveSyncChannel = {
       token,
       updatedAtMs: Date.now(),
-      account: null,
+      account: loadChannelAccountState(channelId),
       robots: new Map(),
       symbols: [],
     activeContracts: {},
@@ -970,6 +976,18 @@ async function startServer() {
     channel.eaStopped = false;
     const serverReceivedAt = new Date(channel.lastEaHeartbeatMs).toISOString();
 
+    if (body.event === "HEARTBEAT") {
+      channel.updatedAtMs = Date.now();
+      runManagedRobotsCycle(channelId, channel);
+      const snapshot = buildSnapshotResponse(channelId, channel);
+      const sseData = `event: telemetry\ndata: ${JSON.stringify(snapshot)}\n\n`;
+      for (const client of channel.subscribers) {
+        try { client.write(sseData); } catch {}
+      }
+      res.json({ ok: true, heartbeat: true, serverReceivedAt });
+      return;
+    }
+
     if (body.pingTest === true) {
       pushPairingEvent(channel, {
         outcome: "success",
@@ -1008,7 +1026,7 @@ async function startServer() {
           pnlBrl: Number(t.pnlBrl) || 0,
           reason: String(t.reason || "MT5"),
         }));
-        persistExecutedTrades(login, normalized);
+        persistExecutedTrades(login, normalized); const hb = new Map<number, { robotId: string; robotName: string; magicNumber: number; symbol: string; timeframe: string; lastSeenAt: string }>(); for (const nt of normalized) { if (!hb.has(nt.magicNumber)) hb.set(nt.magicNumber, { robotId: `mt5_magic_${nt.magicNumber}`, robotName: nt.robotName, magicNumber: nt.magicNumber, symbol: nt.symbol, timeframe: "M5", lastSeenAt: `${nt.exitDate} ${nt.exitTime}`.trim() }); } upsertDiscoveredMt5Robots(channelId, Array.from(hb.values()));
         persistedTradesCache.delete(String(login));
       }
       channel.updatedAtMs = Date.now();
@@ -1038,7 +1056,7 @@ async function startServer() {
         margin: Number(body.account.margin) || 0,
         freeMargin: Number(body.account.freeMargin) || 0,
         dailyPnlBrl: Number(body.account.dailyPnlBrl) || 0,
-      };
+      }; saveChannelAccountState(channelId, channel.account);
     }
 
     mergeChannelSymbols(channel, body.symbols);
@@ -1161,7 +1179,7 @@ async function startServer() {
     if (normalizedList.length > 0) {
       const acctSyncKey = channel.account?.login ? String(channel.account.login) : channelId;
       const liveTrades = normalizedList.flatMap((b) => Array.isArray(b.trades) ? b.trades : []);
-      syncNewTelemetryTradesToDb(acctSyncKey, liveTrades);
+      syncNewTelemetryTradesToDb(acctSyncKey, liveTrades); upsertDiscoveredMt5Robots(channelId, normalizedList.filter((b) => b.robotId.startsWith("mt5_magic_")).map((b) => ({ robotId: b.robotId, robotName: b.name, magicNumber: b.magicNumber, symbol: b.symbol, timeframe: b.timeframe, lastSeenAt: serverReceivedAt })));
     }
 
     if (Array.isArray(body.robots)) {

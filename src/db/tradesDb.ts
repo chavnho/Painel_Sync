@@ -565,3 +565,39 @@ export function hasActiveCommandForMagic(channelId: string, magicNumber: number)
   const row = countActiveCmdsForMagicStmt.all(channelId, magicNumber, new Date().toISOString()).at(0);
   return Number(row?.cnt || 0) > 0;
 }
+
+export interface PersistedChannelAccount { login?: string; server?: string; broker?: string; mode: "REAL" | "DEMO"; marginMode: "HEDGE" | "NETTING"; balance: number; equity: number; margin: number; freeMargin: number; dailyPnlBrl: number; }
+export interface PersistedDiscoveredRobot { robotId: string; robotName: string; magicNumber: number; symbol: string; timeframe: string; lastSeenAt: string; }
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS channel_account_state (channel_id TEXT PRIMARY KEY, login TEXT NOT NULL DEFAULT '', server TEXT NOT NULL DEFAULT '', broker TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'DEMO', margin_mode TEXT NOT NULL DEFAULT 'NETTING', balance REAL NOT NULL DEFAULT 0, equity REAL NOT NULL DEFAULT 0, margin REAL NOT NULL DEFAULT 0, free_margin REAL NOT NULL DEFAULT 0, daily_pnl_brl REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS discovered_mt5_robots (channel_id TEXT NOT NULL, magic_number INTEGER NOT NULL, robot_id TEXT NOT NULL, robot_name TEXT NOT NULL, symbol TEXT NOT NULL DEFAULT '', timeframe TEXT NOT NULL DEFAULT 'M5', last_seen_at TEXT NOT NULL, PRIMARY KEY (channel_id, magic_number));
+`);
+
+const upsertChannelAcctStmt = db.prepare(`INSERT INTO channel_account_state VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(channel_id) DO UPDATE SET login=excluded.login, server=excluded.server, broker=excluded.broker, mode=excluded.mode, margin_mode=excluded.margin_mode, balance=excluded.balance, equity=excluded.equity, margin=excluded.margin, free_margin=excluded.free_margin, daily_pnl_brl=excluded.daily_pnl_brl, updated_at=excluded.updated_at`);
+const selectChannelAcctStmt = db.prepare(`SELECT * FROM channel_account_state WHERE channel_id = ? LIMIT 1`);
+const upsertDiscoveredBotStmt = db.prepare(`INSERT INTO discovered_mt5_robots VALUES (?,?,?,?,?,?,?) ON CONFLICT(channel_id, magic_number) DO UPDATE SET robot_id=excluded.robot_id, robot_name=CASE WHEN excluded.robot_name!='' THEN excluded.robot_name ELSE discovered_mt5_robots.robot_name END, symbol=CASE WHEN excluded.symbol!='' THEN excluded.symbol ELSE discovered_mt5_robots.symbol END, timeframe=CASE WHEN excluded.timeframe!='' THEN excluded.timeframe ELSE discovered_mt5_robots.timeframe END, last_seen_at=excluded.last_seen_at`);
+const selectDiscoveredBotsStmt = db.prepare(`SELECT * FROM discovered_mt5_robots WHERE channel_id = ? ORDER BY last_seen_at DESC`);
+
+export function saveChannelAccountState(channelId: string, a: PersistedChannelAccount): void {
+  if (!channelId || !a) return;
+  upsertChannelAcctStmt.run(channelId, String(a.login || ""), String(a.server || ""), String(a.broker || ""), a.mode === "REAL" ? "REAL" : "DEMO", a.marginMode === "HEDGE" ? "HEDGE" : "NETTING", Number(a.balance) || 0, Number(a.equity) || 0, Number(a.margin) || 0, Number(a.freeMargin) || 0, Number(a.dailyPnlBrl) || 0, new Date().toISOString());
+}
+export function loadChannelAccountState(channelId: string): PersistedChannelAccount | null {
+  const r = channelId ? selectChannelAcctStmt.all(channelId).at(0) : undefined;
+  if (!r) return null;
+  return { login: r.login ? String(r.login) : undefined, server: r.server ? String(r.server) : undefined, broker: r.broker ? String(r.broker) : undefined, mode: String(r.mode) === "REAL" ? "REAL" : "DEMO", marginMode: String(r.margin_mode) === "HEDGE" ? "HEDGE" : "NETTING", balance: Number(r.balance) || 0, equity: Number(r.equity) || 0, margin: Number(r.margin) || 0, freeMargin: Number(r.free_margin) || 0, dailyPnlBrl: Number(r.daily_pnl_brl) || 0 };
+}
+export function upsertDiscoveredMt5Robots(channelId: string, bots: PersistedDiscoveredRobot[]): void {
+  if (!channelId || bots.length === 0) return;
+  const now = new Date().toISOString();
+  for (const b of bots) {
+    if (!Number.isFinite(Number(b.magicNumber))) continue;
+    const m = Math.trunc(Number(b.magicNumber));
+    upsertDiscoveredBotStmt.run(channelId, m, String(b.robotId || `mt5_magic_${m}`), String(b.robotName || `Robo #${m}`), String(b.symbol || ""), String(b.timeframe || "M5"), String(b.lastSeenAt || now));
+  }
+}
+export function loadDiscoveredMt5Robots(channelId: string): PersistedDiscoveredRobot[] {
+  if (!channelId) return [];
+  return selectDiscoveredBotsStmt.all(channelId).map((r) => ({ robotId: String(r.robot_id || `mt5_magic_${Number(r.magic_number) || 0}`), robotName: String(r.robot_name || `Robo #${Number(r.magic_number) || 0}`), magicNumber: Number(r.magic_number) || 0, symbol: String(r.symbol || ""), timeframe: String(r.timeframe || "M5"), lastSeenAt: String(r.last_seen_at || "") }));
+}

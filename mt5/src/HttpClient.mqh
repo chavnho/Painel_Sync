@@ -49,6 +49,25 @@ void SendToServer(const string jsonPayload)
    }
 }
 
+void SendHeartbeat()
+{
+   string url = InpEndpointUrl + "/api/mt5-sync/" + InpChannelId;
+   string headers = "Content-Type: application/json\r\nX-Sync-Token: " + InpToken + "\r\n";
+   string payload = "{\"event\":\"HEARTBEAT\"}";
+   char data[];
+   int len = StringToCharArray(payload, data, 0, WHOLE_ARRAY, CP_UTF8);
+   if(len <= 1) return;
+   ArrayResize(data, len - 1);
+   char result[];
+   string resultHeaders = "";
+   ResetLastError();
+   int res = WebRequest("POST", url, headers, 3000, data, result, resultHeaders);
+   if(res == -1)
+      Print("PainelSync: Erro WebRequest heartbeat (", GetLastError(), ").");
+   else if(res >= 400)
+      Print("PainelSync: HTTP ", res, " (heartbeat) -> ", CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8));
+}
+
 void SendStopNotice()
 {
    string url = InpEndpointUrl + "/api/mt5-sync/" + InpChannelId;
