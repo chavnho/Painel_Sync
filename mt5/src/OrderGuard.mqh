@@ -122,8 +122,8 @@ void ExecuteRemoteCommand(const string obj) {
       SendCommandAck(id, true, 0, 0, 10009, "Ja processado");
       return;
    }
-   MarkCommandProcessed(id);
    if(ForwardCommandToEaExecutor(id, obj)) return;
+   MarkCommandProcessed(id);
 
    if(act == "CLOSE_MAGIC") {
       if(tPos > 0) { uint rc = 0; string m = ""; bool ok = ClosePosTk(tPos, rc, m); SendCommandAck(id, ok, 0, tPos, rc, ok ? "Zerada" : m); return; }

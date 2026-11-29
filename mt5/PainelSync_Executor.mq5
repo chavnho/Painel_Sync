@@ -236,6 +236,10 @@ void ExecuteJsonCommand(const string obj) {
       UpdateChartHud();
       WriteAckFile(id, true, 0, 0, 10009, "PING OK · PainelSync_Executor ativo no grafico " + _Symbol);
       return;
+      g_lastCmdStatus = "PING EXECUTOR OK (Ponte Painel_Sync -> EA funcionando)";
+      UpdateChartHud();
+      WriteAckFile(id, true, 0, 0, 10009, "PING OK · PainelSync_Executor ativo no grafico " + _Symbol);
+      return;
    }
 
    if(act == "CLOSE_MAGIC") {
