@@ -31,9 +31,27 @@ struct PosRule {
    double beOffset;
    double trailDist;
    string closeTime;
+   string lastCmd;
+   string lastRes;
 };
 
 PosRule g_rules[];
+void SetRobotHudStatus(const long magic, const string sym, const string cmdText, const string resText) {
+   if(magic <= 0) return;
+   for(int i = 0; i < ArraySize(g_rules); i++) {
+      if(g_rules[i].magic == magic && (sym == "" || g_rules[i].symbol == sym)) {
+         if(cmdText != "") g_rules[i].lastCmd = cmdText;
+         if(resText != "") g_rules[i].lastRes = resText;
+         return;
+      }
+   }
+   UpsertRule(magic, sym != "" ? sym : _Symbol, 0, 0, 0, 0, 0, "");
+   int idx = ArraySize(g_rules) - 1;
+   if(idx >= 0) {
+      if(cmdText != "") g_rules[idx].lastCmd = cmdText;
+      if(resText != "") g_rules[idx].lastRes = resText;
+   }
+}
 string  g_lastCmdSummary = "Aguardando sinal do App...";
 string  g_lastCmdStatus  = "-";
 int     g_totalExecCount = 0;
@@ -63,8 +81,9 @@ void UpdateChartHud() {
    int fs = MathMax(9, MathMin(18, InpHudFontSize));
    int rowH = fs + 8;
    int padX = 14, padY = 12, startX = 14, startY = 24;
-   int boxW = MathMax(460, fs * 46);
-   int boxH = padY * 2 + rowH * 5 + 6;
+   int robotRows = MathMax(1, ArraySize(g_rules));
+   int boxW = MathMax(580, fs * 58);
+   int boxH = padY * 2 + rowH * (6 + robotRows) + 12;
 
    if(ObjectFind(0, "PS_HUD_BG") < 0) {
       ObjectCreate(0, "PS_HUD_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
@@ -88,6 +107,29 @@ void UpdateChartHud() {
    DrawHudLabel("PS_HUD_L3", x, y + rowH * 2 + 2, "Gestao Tick-a-Tick: " + (InpEnableLocalManagement ? "ON" : "OFF") + "   |   Regras: " + IntegerToString(ArraySize(g_rules)) + "   |   Execucoes: " + IntegerToString(g_totalExecCount), C'203,213,225', fs);
    DrawHudLabel("PS_HUD_L4", x, y + rowH * 3 + 2, "Ultimo Comando: " + g_lastCmdSummary, C'250,204,21', fs);
    DrawHudLabel("PS_HUD_L5", x, y + rowH * 4 + 2, "Resultado: " + g_lastCmdStatus, C'148,163,184', fs);
+   ObjectsDeleteAll(0, "PS_HUD_R_");
+   DrawHudLabel("PS_HUD_R_HDR", x, y + rowH * 5 + 8, "ROBOS SEPARADOS POR MAGIC NUMBER:", C'56,189,248', fs - 1, true);
+   if(ArraySize(g_rules) == 0) {
+      DrawHudLabel("PS_HUD_R_EMPTY", x, y + rowH * 6 + 8, "  [Nenhum robo acionado ainda — aguardando primeiro sinal do App]", C'100,116,139', fs - 1);
+   } else {
+      for(int r = 0; r < ArraySize(g_rules); r++) {
+         PosRule rl = g_rules[r];
+         string posTxt = "ZERADO";
+         color rClr = C'203,213,225';
+         for(int p = PositionsTotal() - 1; p >= 0; p--) {
+            ulong ptk = PositionGetTicket(p);
+            if(ptk > 0 && PositionSelectByTicket(ptk) && PositionGetInteger(POSITION_MAGIC) == rl.magic && PositionGetString(POSITION_SYMBOL) == rl.symbol) {
+               bool isBuy = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY);
+               double pnl = PositionGetDouble(POSITION_PROFIT);
+               posTxt = (isBuy ? "COMPRA " : "VENDA ") + DoubleToString(PositionGetDouble(POSITION_VOLUME), 0) + "x (" + (pnl >= 0 ? "+" : "") + DoubleToString(pnl, 2) + ")";
+               rClr = pnl >= 0 ? C'74,222,128' : C'248,113,113';
+               break;
+            }
+         }
+         string line = "  #" + IntegerToString(rl.magic) + " | " + rl.symbol + " | " + posTxt + " | BE:" + (rl.beTrigger > 0 ? "ON" : "OFF") + " TR:" + (rl.trailDist > 0 ? "ON" : "OFF") + " | " + rl.lastCmd + " -> " + rl.lastRes;
+         DrawHudLabel("PS_HUD_R_" + IntegerToString(r), x, y + rowH * (6 + r) + 8, line, rClr, fs - 1);
+      }
+   }
    ChartRedraw(0);
 }
 
@@ -129,6 +171,7 @@ void UpsertRule(const long magic, const string sym, const double sl, const doubl
    g_rules[n].initSl = sl; g_rules[n].initTp = tp;
    g_rules[n].beTrigger = beTrig; g_rules[n].beOffset = beOff;
    g_rules[n].trailDist = trail; g_rules[n].closeTime = closeHHMM;
+   g_rules[n].lastCmd = "-"; g_rules[n].lastRes = "-";
 }
 
 bool CloseTicket(const ulong tk, uint &rc, string &msg) {
@@ -182,6 +225,7 @@ void ExecuteJsonCommand(const string obj) {
    if(id == "" || act == "") return;
    MqlDateTime cdt; TimeToStruct(TimeLocal(), cdt);
    g_lastCmdSummary = StringFormat("%02d:%02d:%02d · %s %s %s (#%I64d)", cdt.hour, cdt.min, cdt.sec, act, sym, side, tMg);
+   if(tMg > 0) SetRobotHudStatus(tMg, sym, StringFormat("%02d:%02d %s %s", cdt.hour, cdt.min, act, side), "Processando...");
 
    if(GlobalVariableCheck("PS_CMD_" + id)) { WriteAckFile(id, true, 0, 0, 10009, "Ja processado"); return; }
    GlobalVariableSet("PS_CMD_" + id, (double)TimeLocal());
@@ -198,6 +242,7 @@ void ExecuteJsonCommand(const string obj) {
       int c = 0, fail = 0; uint lrc = 10009; string lm = "Nenhuma posicao";
       for(int k = 0; k < ArraySize(tks); k++) { if(CloseTicket(tks[k], lrc, lm)) c++; else fail++; }
       g_lastCmdStatus = (fail == 0 ? "ZERAGEM OK" : "ZERAGEM PARCIAL") + " (pos=" + IntegerToString(c) + ")";
+      if(tMg > 0) SetRobotHudStatus(tMg, sym, "", fail == 0 ? "ZERADO OK" : "PARCIAL");
       UpdateChartHud();
       WriteAckFile(id, fail == 0, 0, 0, lrc, fail > 0 ? ("Zeradas: " + IntegerToString(c) + " | Falhas: " + IntegerToString(fail)) : (c > 0 ? ("Zeradas: " + IntegerToString(c)) : lm));
       return;
@@ -255,6 +300,7 @@ void ExecuteJsonCommand(const string obj) {
       if(ok && tMg > 0) UpsertRule(tMg, sym, sl, tp, beTrig, beOff, trail, closeHHMM);
       g_totalExecCount += (ok ? 1 : 0);
       g_lastCmdStatus = (ok ? "EXECUTADA OK" : "FALHA: " + s.comment) + " (retcode=" + IntegerToString((int)s.retcode) + ")";
+      if(tMg > 0) SetRobotHudStatus(tMg, sym, "", ok ? "OK" : "ERRO " + IntegerToString((int)s.retcode));
       UpdateChartHud();
       WriteAckFile(id, ok, s.order, s.deal, s.retcode, ok ? "Executada pelo EaExecutor" : s.comment);
    }
