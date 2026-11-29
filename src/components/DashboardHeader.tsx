@@ -81,14 +81,15 @@ export function DashboardHeader({
           : 'text-emerald-400';
 
   return (
-    <header className="h-14 shrink-0 bg-[#0F141C] border-b border-[#1E2633] px-6 flex items-center justify-between gap-6">
+    <header className="shrink-0 bg-[#0F141C] border-b border-[#1E2633]">
+      <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-6">
       <button
         type="button"
         onClick={() => onViewChange('overview')}
         className="font-display text-lg font-bold tracking-tight text-gray-100 whitespace-nowrap shrink-0 cursor-pointer hover:text-white transition-colors flex items-center gap-2"
       >
         Painel Sync
-        <span className="text-[10px] font-normal text-gray-500">v0.8.0</span>
+        <span className="text-[10px] font-normal text-gray-500">v0.8.1</span>
       </button>
 
       <nav aria-label="Navegação principal" className="hidden md:flex items-center gap-7">
@@ -112,20 +113,20 @@ export function DashboardHeader({
       </nav>
 
       <div className="shrink-0 flex items-center gap-3">
-        <div ref={statusPopoverRef} className="relative hidden lg:flex items-center">
+        <div ref={statusPopoverRef} className="relative flex items-center">
           <button
             type="button"
             onClick={() => setStatusPopoverOpen((v) => !v)}
             className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-[#18202B] transition-colors cursor-pointer"
           >
-            <span className="text-sm font-mono font-semibold text-gray-100 whitespace-nowrap">
+            <span className="hidden sm:inline text-sm font-mono font-semibold text-gray-100 whitespace-nowrap">
               {account
                 ? (account.broker ? account.broker.trim().split(/\s+/).slice(0, 2).join(' ') : account.server || 'MT5')
                 : streamStatus === 'error'
                   ? 'Servidor offline'
                   : 'Painel Sync'}
             </span>
-            <span className="inline-flex items-center gap-2.5 ml-2">
+            <span className="inline-flex items-center gap-2 sm:gap-2.5 sm:ml-2">
               <span
                 className={`w-3 h-3 rounded-full ${
                   streamStatus === 'listening'
@@ -199,6 +200,26 @@ export function DashboardHeader({
           <Palette className="w-3.5 h-3.5 text-slate-300" />
         </button>
       </div>
+      </div>
+      <nav aria-label="Navegação mobile" className="flex md:hidden items-center gap-4 px-4 overflow-x-auto border-t border-[#1E2633]">
+        {NAV_ITEMS.map((item) => {
+          const isActive = activeView === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onViewChange(item.id)}
+              className={`py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isActive
+                  ? 'text-gray-100 border-emerald-500'
+                  : 'text-gray-400 border-transparent hover:text-gray-200'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
       <ThemeSettingsModal open={themeModalOpen} onClose={() => setThemeModalOpen(false)} />
     </header>
   );
