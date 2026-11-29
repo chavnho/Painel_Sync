@@ -233,6 +233,9 @@ function getWatchSymbolsForChannel(channelId: string, channel: LiveSyncChannel):
     const tf = bot.timeframe.toUpperCase();
     const key = `${sym}:${tf}`;
     if (!seen.has(key)) { seen.add(key); list.push({ symbol: sym, timeframe: tf }); }
+    const rawSym = String(bot.symbol || "").trim().toUpperCase();
+    const isSeries = rawSym.includes("$") || rawSym.includes("@");
+    if (isSeries && !seen.has(`${rawSym}:${tf}`)) { seen.add(`${rawSym}:${tf}`); list.push({ symbol: rawSym, timeframe: tf }); }
     if (bot.strategyType === "wdo_opening_zones" && !seen.has(`WDO@N:${tf}`)) { seen.add(`WDO@N:${tf}`); list.push({ symbol: "WDO@N", timeframe: tf }); }
   }
   return list;
@@ -244,7 +247,9 @@ function runManagedRobotsCycle(channelId: string, channel: LiveSyncChannel) {
   for (const bot of activeBots) {
     const resolvedSymbol = resolveManagedSymbol(channel, bot.symbol);
     const tf = bot.timeframe.toUpperCase();
-    const analysisSym = bot.strategyType === "wdo_opening_zones" ? "WDO@N" : resolvedSymbol;
+    const rawSym = String(bot.symbol || "").trim().toUpperCase();
+    const isSeries = rawSym.includes("$") || rawSym.includes("@");
+    const analysisSym = bot.strategyType === "wdo_opening_zones" ? "WDO@N" : (isSeries ? rawSym : resolvedSymbol);
     const candles = chartCandlesCache.get(`${channelId}:${analysisSym}:${tf}`) || chartCandlesCache.get(`${channelId}:${resolvedSymbol}:${tf}`) || [];
     let openPosition: { side: "COMPRA" | "VENDA"; volume: number; entryPrice: number; currentPrice: number; sl: number; tp: number; floatingPnlBrl: number } | null = null;
     let dailyPnlBrl = 0;
