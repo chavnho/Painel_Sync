@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   Blocks,
+  ChevronDown,
+  ChevronRight,
   CheckCircle2,
   Code2,
   Layers,
@@ -25,6 +27,9 @@ interface CreateRobotViewProps {
 const TIMEFRAMES: Array<ManagedRobot['timeframe']> = ['M1', 'M5', 'M15', 'M30', 'H1'];
 
 export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewProps) {
+  const [openBlocks, setOpenBlocks] = useState<Record<number, boolean>>({ 1: true, 2: true, 3: true, 4: true, 5: true });
+  const toggleBlock = (n: number) => setOpenBlocks((prev) => ({ ...prev, [n]: !prev[n] }));
+
   // Bloco 1: Identidade & Ativo
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('WIN$N');
@@ -195,11 +200,7 @@ export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewP
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <form onSubmit={handleSave} className="lg:col-span-8 space-y-4">
             <section className="rounded-xl bg-[#0F141C] border border-[#1E2633] p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-400">
-                <Layers className="w-4 h-4" />
-                <span>Bloco 1 · Identidade & Ativo</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <button type="button" onClick={() => toggleBlock(1)} className="w-full flex items-center justify-between text-left cursor-pointer"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-400"><Layers className="w-4 h-4" /><span>Bloco 1 · Identidade & Ativo</span></div><div className="flex items-center gap-2 text-[11px] text-gray-400"><span>{symbol} · {timeframe}</span>{openBlocks[1] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</div></button>{openBlocks[1] && (<div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[#1E2633]">
                 <div>
                   <label className="block text-[11px] text-gray-400 mb-1">Nome do Robô</label>
                   <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Cruzamento WIN M5" className="w-full px-3 py-2 rounded-lg bg-[#161C25] border border-[#1E2633] text-xs text-gray-100" />
@@ -215,14 +216,10 @@ export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewP
                   </select>
                 </div>
               </div>
-            </section>
+            )}</section>
 
             <section className="rounded-xl bg-[#0F141C] border border-emerald-500/30 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
-                <TrendingUp className="w-4 h-4" />
-                <span>Bloco 2 · Gatilho de Entrada (Estratégia)</span>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <button type="button" onClick={() => toggleBlock(2)} className="w-full flex items-center justify-between text-left cursor-pointer"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400"><TrendingUp className="w-4 h-4" /><span>Bloco 2 · Gatilho de Entrada (Estratégia)</span></div><div className="flex items-center gap-2 text-[11px] text-gray-400"><span>{strategyType}</span>{openBlocks[2] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</div></button>{openBlocks[2] && (<div className="space-y-3 pt-2 border-t border-[#1E2633]"><div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                 {[
                   { id: 'ema_cross', label: 'Cruzamento Médias' },
                   { id: 'rsi_reversal', label: 'Reversão IFR (RSI)' },
@@ -293,14 +290,10 @@ export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewP
                     <input type="number" min={2} value={rsiPeriod} onChange={(e) => setRsiPeriod(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#161C25] border border-[#1E2633] text-xs text-gray-100" />
                   </div>
                 </div>
-              )}
+              )}</div>)}
             </section>
             <section className="rounded-xl bg-[#0F141C] border border-[#1E2633] p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-400">
-                <Sliders className="w-4 h-4" />
-                <span>Bloco 3 · Lote & Alvos Base</span>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+              <button type="button" onClick={() => toggleBlock(3)} className="w-full flex items-center justify-between text-left cursor-pointer"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-400"><Sliders className="w-4 h-4" /><span>Bloco 3 · Lote & Alvos Base</span></div><div className="flex items-center gap-2 text-[11px] text-gray-400"><span>{volume}x · SL {stopPoints} / TP {takePoints}</span>{openBlocks[3] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</div></button>{openBlocks[3] && (<div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end pt-2 border-t border-[#1E2633]">
                 <div>
                   <label className="block text-[11px] text-gray-400 mb-1">Volume (Contratos)</label>
                   <input type="number" step="1" min={1} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#161C25] border border-[#1E2633] text-xs text-gray-100" />
@@ -317,18 +310,11 @@ export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewP
                   <input type="checkbox" checked={reverseOnOpposite} onChange={(e) => setReverseOnOpposite(e.target.checked)} className="rounded border-gray-600" />
                   <span>Reverter no sinal oposto</span>
                 </label>
-              </div>
+              </div>)}
             </section>
 
             <section className="rounded-xl bg-[#0F141C] border border-[#1E2633] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-purple-400">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Bloco 4 · Blindagem Pré-Trade (Blocos Opcionais)</span>
-                </div>
-                <span className="text-[11px] text-gray-500">Ative apenas o que este robô deve usar</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <button type="button" onClick={() => toggleBlock(4)} className="w-full flex items-center justify-between text-left cursor-pointer"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-purple-400"><ShieldCheck className="w-4 h-4" /><span>Bloco 4 · Blindagem Pré-Trade (Blocos Opcionais)</span></div><div className="flex items-center gap-2 text-[11px] text-gray-400"><span>{[useTimeWindow, useMaxTrades, useDailyLoss, useDailyGain].filter(Boolean).length} ativos</span>{openBlocks[4] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</div></button>{openBlocks[4] && (<div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[#1E2633]">
                 <div className={`rounded-lg border p-3 space-y-2 ${useTimeWindow ? 'bg-[#161C25] border-purple-500/40' : 'bg-[#121720] border-[#1E2633] opacity-70'}`}>
                   <label className="flex items-center gap-2 text-xs font-semibold text-gray-200 cursor-pointer">
                     <input type="checkbox" checked={useTimeWindow} onChange={(e) => setUseTimeWindow(e.target.checked)} />
@@ -372,16 +358,9 @@ export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewP
                   )}
                 </div>
               </div>
-            </section>
+            )}</section>
             <section className="rounded-xl bg-[#0F141C] border border-[#1E2633] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-cyan-400">
-                  <Sparkles className="w-4 h-4" />
-                  <span>Bloco 5 · Gestão de Posição & Lote (Blocos Opcionais)</span>
-                </div>
-                <span className="text-[11px] text-gray-500">Break-Even, Trailing, Dobra de Mão e Zeragem</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <button type="button" onClick={() => toggleBlock(5)} className="w-full flex items-center justify-between text-left cursor-pointer"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-cyan-400"><Sparkles className="w-4 h-4" /><span>Bloco 5 · Gestão de Posição & Lote (Blocos Opcionais)</span></div><div className="flex items-center gap-2 text-[11px] text-gray-400"><span>{[useBreakEven, useTrailing, useDoubleLot, useCloseTime].filter(Boolean).length} ativos</span>{openBlocks[5] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</div></button>{openBlocks[5] && (<div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[#1E2633]">
                 <div className={`rounded-lg border p-3 space-y-2 ${useBreakEven ? 'bg-[#161C25] border-cyan-500/40' : 'bg-[#121720] border-[#1E2633] opacity-70'}`}>
                   <label className="flex items-center gap-2 text-xs font-semibold text-gray-200 cursor-pointer">
                     <input type="checkbox" checked={useBreakEven} onChange={(e) => setUseBreakEven(e.target.checked)} />
@@ -440,7 +419,7 @@ export function CreateRobotView({ creds, onCreated, onCancel }: CreateRobotViewP
                   )}
                 </div>
               </div>
-            </section>
+            )}</section>
 
             <div className="flex items-center justify-end gap-3 pt-1">
               <button type="button" onClick={onCancel} className="px-4 py-2 rounded-lg bg-[#161C25] border border-[#1E2633] text-xs font-semibold text-gray-300 hover:text-white cursor-pointer">
