@@ -1587,7 +1587,7 @@ async function startServer() {
       return;
     }
 
-    const validActions = ["CLOSE_MAGIC", "CANCEL_ORDERS", "CLOSE_ALL", "OPEN_ORDER", "MODIFY_SL_TP"];
+    const validActions = ["CLOSE_MAGIC", "CANCEL_ORDERS", "CLOSE_ALL", "OPEN_ORDER", "MODIFY_SL_TP", "PING_EXECUTOR"];
     const action = String(req.body?.action || "").toUpperCase().trim();
     if (!validActions.includes(action)) {
       res.status(400).json({ error: "Ação de comando inválida." });
@@ -1599,7 +1599,7 @@ async function startServer() {
       id: commandId,
       channelId,
       magicNumber: (req.body?.magicNumber !== undefined && req.body?.magicNumber !== null && String(req.body?.magicNumber).trim() !== "") ? Number(req.body.magicNumber) : undefined,
-      action: action as "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP",
+      action: action as "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP" | "PING_EXECUTOR",
       symbol: req.body?.symbol ? String(req.body.symbol) : undefined,
       side: req.body?.side === "COMPRA" || req.body?.side === "VENDA" ? req.body.side : undefined,
       volume: Number(req.body?.volume) || undefined,

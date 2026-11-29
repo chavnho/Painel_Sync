@@ -230,6 +230,14 @@ void ExecuteJsonCommand(const string obj) {
    if(GlobalVariableCheck("PS_CMD_" + id)) { WriteAckFile(id, true, 0, 0, 10009, "Ja processado"); return; }
    GlobalVariableSet("PS_CMD_" + id, (double)TimeLocal());
 
+   if(act == "PING_EXECUTOR") {
+      if(tMg > 0) SetRobotHudStatus(tMg, sym != "" ? sym : _Symbol, StringFormat("%02d:%02d PING", cdt.hour, cdt.min), "CONECTADO OK");
+      g_lastCmdStatus = "PING EXECUTOR OK (Ponte Painel_Sync -> EA funcionando)";
+      UpdateChartHud();
+      WriteAckFile(id, true, 0, 0, 10009, "PING OK · PainelSync_Executor ativo no grafico " + _Symbol);
+      return;
+   }
+
    if(act == "CLOSE_MAGIC") {
       if(tPos > 0) { uint rc = 0; string m = ""; bool ok = CloseTicket(tPos, rc, m); WriteAckFile(id, ok, 0, tPos, rc, ok ? "Zerada" : m); return; }
       ulong tks[];
