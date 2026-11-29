@@ -5,6 +5,7 @@ export type DashboardView =
   | 'operations'
   | 'reports'
   | 'robots'
+  | 'create-robot'
   | 'simulator'
   | 'connect';
 
