@@ -99,6 +99,7 @@ export function useLiveCandlesFeed({
     const controller = new AbortController();
     let inFlight = false;
     let needFullTail = true;
+    let lastKnownTime = 0;
 
     const load = async (isFirstLoad: boolean) => {
       if (isFirstLoad) onLoadingRef.current?.(true);
