@@ -271,7 +271,7 @@ export function RobotBuilderView({ creds, mt5Robots = [], magicColors = {}, onCy
   const productionBots = activeAppBots.filter((b) => b.environment === 'PRODUCTION');
   const simulatorBots = activeAppBots.filter((b) => b.environment !== 'PRODUCTION');
   const managedMagics = new Set(robots.map((r) => r.magicNumber));
-  const allExternalMt5Bots = mt5Robots.filter((r) => !managedMagics.has(r.magicNumber));
+  const allExternalMt5Bots = mt5Robots.filter((r) => r.robotId.startsWith('mt5_magic_'));
   const hiddenMt5Count = allExternalMt5Bots.filter((r) => Boolean(r.hidden)).length;
   const externalMt5Bots = (showHiddenMt5 ? allExternalMt5Bots : allExternalMt5Bots.filter((r) => !r.hidden)).slice().sort((a, b) => Number(prodMt5Magics.includes(b.magicNumber)) - Number(prodMt5Magics.includes(a.magicNumber)));
 
