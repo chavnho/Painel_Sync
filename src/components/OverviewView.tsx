@@ -1,6 +1,6 @@
 import { UI_THEME } from '../utils/themeTokens';
 import { EquityBaselineChart } from './EquityBaselineChart';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -36,7 +36,6 @@ import {
   formatBrl,
   formatPrice,
 } from '../utils/tradingMath';
-import { LivePairingMonitor } from './LivePairingMonitor';
 import { sendRemoteCommand } from '../utils/mt5Bridge';
 
 interface OverviewViewProps {
@@ -186,16 +185,15 @@ export function OverviewView({
 
   const scopedHistoryTrades = useMemo(() => scopedRobots.flatMap((r) => (Array.isArray(r.historyTrades) && r.historyTrades.length > 0 ? r.historyTrades : (r.trades ?? []))), [scopedRobots]);
 
-  if (robots.length === 0) {
-    return (
-      <div className="flex-1 overflow-y-auto px-6 py-8 bg-[#090D12]">
-        <div className="max-w-4xl mx-auto">
-          <LivePairingMonitor creds={creds} streamStatus={streamStatus} pairingEvents={pairingEvents} robots={robots} lastSyncAt={lastSyncAt} onClearPairingLog={onClearPairingLog} compact />
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (robots.length === 0) {
+      onNavigate('connect');
+    }
+  }, [robots.length, onNavigate]);
 
+  if (robots.length === 0) {
+    return null;
+  }
   const eqW = 780; const eqH = 210; const padL = 14; const padR = 72; const padT = 20; const padB = 20;
   const plotW = eqW - padL - padR; const plotH = eqH - padT - padB;
   let minEq = 0; let maxEq = 0; let rawPeak = 0; let rawTrough = 0;

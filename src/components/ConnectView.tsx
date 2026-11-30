@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import React from 'react';
-import { Check, Copy, Download, Info, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Copy, Download, Globe, Info, RefreshCw, Trash2, Upload } from 'lucide-react';
 import type { DashboardTelemetry, PairingAttemptEvent } from '../types/trading';
 import { fetchAssembledPainelSyncMql5, saveMt5SyncCredentials, sendRemoteCommand } from '../utils/mt5Bridge';
 
@@ -19,6 +19,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
   const [pingLoading, setPingLoading] = React.useState(false);
   const [pingMsg, setPingMsg] = React.useState<string | null>(null);
   const restoreInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [probe, setProbe] = React.useState<{ status: 'checking' | 'reachable' | 'blocked'; httpStatus?: number; checkedAt?: string; reason?: string }>({ status: 'checking' });
   const [logFilter, setLogFilter] = React.useState<'all' | 'orders' | 'positions' | 'connection' | 'server'>('all');
   const inferCat = (ev: PairingAttemptEvent) => ev.category ?? (ev.source === 'ping' ? 'connection' : ev.source === 'mt5' ? 'connection' : 'server');
   const filteredLogs = React.useMemo(() => logFilter === 'all' ? pairingEvents : pairingEvents.filter((ev) => inferCat(ev) === logFilter), [pairingEvents, logFilter]);
@@ -86,6 +87,36 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
       alert('Nao foi possivel ler o arquivo JSON da chave.');
     }
   };
+  const runExternalProbe = React.useCallback(async () => {
+    setProbe({ status: 'checking' });
+    const checkedAt = new Date().toLocaleTimeString('pt-BR');
+    try {
+      const res = await fetch(`/api/mt5-sync/${encodeURIComponent(creds.channelId)}/probe`, {
+        method: 'GET',
+        credentials: 'omit',
+        redirect: 'manual',
+        cache: 'no-store',
+      });
+      if (res.type === 'opaqueredirect' || res.status === 302 || res.status === 301) {
+        setProbe({ status: 'blocked', checkedAt, reason: 'Esta URL exige login no navegador (redirecionamento 302). O MT5 sem cookies não consegue enviar dados para este endereço.' });
+        return;
+      }
+      if (!res.ok) {
+        setProbe({ status: 'blocked', checkedAt, reason: `Endpoint respondeu HTTP ${res.status} sem cookies.` });
+        return;
+      }
+      const data = (await res.json()) as { ok?: boolean };
+      if (data?.ok) {
+        setProbe({ status: 'reachable', httpStatus: res.status, checkedAt });
+      } else {
+        setProbe({ status: 'blocked', checkedAt, reason: 'Resposta inesperada do servidor ao testar acesso sem cookies.' });
+      }
+    } catch {
+      setProbe({ status: 'blocked', checkedAt, reason: 'Falha de rede ou bloqueio externo para requisições sem cookies.' });
+    }
+  }, [creds.channelId]);
+
+  useEffect(() => { void runExternalProbe(); }, [runExternalProbe]);
   const statusColor = { connecting: 'text-blue-400', listening: 'text-emerald-400', error: 'text-rose-400' } as const;
 
   return (
@@ -101,6 +132,33 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
               <Trash2 className="w-3.5 h-3.5" /><span>Limpar Sessão</span>
             </button>
           )}
+        </div>
+        <div className="px-4 py-3 rounded-xl bg-[#0F141C] border border-[#1E2633] flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5 min-w-0">
+            {probe.status === 'checking' ? (
+              <Globe className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+            ) : probe.status === 'reachable' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-0.5">
+              <div className={probe.status === 'reachable' ? 'font-medium text-emerald-400' : probe.status === 'blocked' ? 'font-medium text-amber-400' : 'font-medium text-sky-300'}>
+                {probe.status === 'checking' && 'Verificando alcance externo do servidor para o MetaTrader 5...'}
+                {probe.status === 'reachable' && `Servidor acessível para o MT5 (HTTP ${probe.httpStatus}) · Verificado às ${probe.checkedAt}`}
+                {probe.status === 'blocked' && `Atenção: bloqueio externo detectado · Verificado às ${probe.checkedAt}`}
+              </div>
+              <div className="text-gray-400">
+                {probe.status === 'blocked'
+                  ? probe.reason
+                  : <>Libere <code className="font-mono text-gray-200">{endpointUrl}</code> em <span className="text-gray-300">Ferramentas → Opções → Expert Advisors → WebRequest</span> no MT5.</>}
+              </div>
+            </div>
+          </div>
+          <button type="button" onClick={() => void runExternalProbe()} disabled={probe.status === 'checking'} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161D27] hover:bg-[#1E2633] border border-[#1E2633] text-[11px] font-medium text-gray-300 hover:text-sky-300 transition-colors cursor-pointer disabled:opacity-50 shrink-0">
+            <RefreshCw className={`w-3.5 h-3.5 ${probe.status === 'checking' ? 'animate-spin' : ''}`} />
+            <span>Testar Servidor</span>
+          </button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">

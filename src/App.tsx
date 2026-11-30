@@ -398,7 +398,6 @@ export default function App() {
                 creds={creds}
                 onClearSession={handleClearSession}
               />
-              <LiveLogView events={pairingEvents} />
             </div>
           )}
 

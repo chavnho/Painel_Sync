@@ -284,7 +284,7 @@ export function LivePairingMonitor({
             <span>Aguardando a primeira tentativa de envio do MetaTrader 5</span>
           </div>
           <p className="text-xs text-gray-500 max-w-xl mx-auto leading-relaxed">
-            Assim que o EA <code className="font-mono text-gray-400">PainelSync.mq5</code> no MetaTrader 5 fizer um <code className="font-mono text-gray-400">POST</code> para este canal, cada sucesso (HTTP 200) ou erro (400/401/403) aparecerá aqui instantaneamente.
+            Assim que o Serviço <code className="font-mono text-gray-400">Painel_Sync.mq5</code> no MetaTrader 5 fizer um <code className="font-mono text-gray-400">POST</code> para este canal, cada sucesso (HTTP 200) ou erro (400/401/403) aparecerá aqui instantaneamente.
           </p>
         </div>
       ) : (
