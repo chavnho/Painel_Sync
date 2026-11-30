@@ -322,7 +322,10 @@ export default function App() {
         serverStartedAt={serverStartedAt}
         activeView={activeView}
         onViewChange={setActiveView}
-        robotsCount={robots.length}
+        robots={robots}
+        selectedRobotId={selectedRobotId}
+        onSelectRobot={setSelectedRobotId}
+        magicColors={magicColors}
         account={telemetry?.account ?? null}
         streamStatus={streamStatus}
         lastSyncAt={telemetry?.serverReceivedAt ?? null} />}

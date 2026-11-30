@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Palette, Radio, Settings2 } from 'lucide-react';
 import { ThemeSettingsModal } from './ThemeSettingsModal';
-import type { AccountSnapshot, DashboardView } from '../types/trading';
+import type { AccountSnapshot, DashboardView, RobotStream } from '../types/trading';
+import { RobotFilterPopover } from './RobotFilterPopover';
 
 interface DashboardHeaderProps {
   activeView: DashboardView;
   onViewChange: (view: DashboardView) => void;
-  robotsCount: number;
+  robots: Array<RobotStream>;
+  selectedRobotId: string | 'ALL';
+  onSelectRobot: (id: string | 'ALL') => void;
+  magicColors?: Record<number, number>;
   account: AccountSnapshot | null;
   streamStatus: 'connecting' | 'listening' | 'error';
   lastSyncAt: string | null;
@@ -27,7 +31,10 @@ const NAV_ITEMS: Array<{ id: DashboardView; label: string }> = [
 export function DashboardHeader({
   activeView,
   onViewChange,
-  robotsCount,
+  robots,
+  selectedRobotId,
+  onSelectRobot,
+  magicColors = {},
   account,
   streamStatus,
   lastSyncAt,
@@ -114,6 +121,14 @@ export function DashboardHeader({
       </nav>
 
       <div className="shrink-0 flex items-center gap-3">
+        {new Set(['overview', 'charts', 'buy-sell', 'operations', 'reports']).has(activeView) && (
+          <RobotFilterPopover
+            robots={robots}
+            selectedRobotId={selectedRobotId}
+            onSelectRobot={onSelectRobot}
+            magicColors={magicColors}
+          />
+        )}
         <div ref={statusPopoverRef} className="relative flex items-center">
           <button
             type="button"

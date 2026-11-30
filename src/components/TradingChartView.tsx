@@ -445,7 +445,7 @@ export const TradingChartView = memo(function TradingChartView({
               activeSymbol,
               mt5Tf,
               {
-                force: forceRefreshRef.current || !symbolRobotsRef.current.some((r) => (r.timeframe || '').toUpperCase() === selectedTf.toUpperCase() || (r.candlesByTimeframe?.[selectedTf.toUpperCase()]?.length ?? 0) > 0),
+                force: forceRefreshRef.current || !symbolRobotsRef.current.some((r) => (((r.timeframe || '').toUpperCase() === selectedTf.toUpperCase() && (r.candles?.length ?? 0) >= 150) || (r.candlesByTimeframe?.[selectedTf.toUpperCase()]?.length ?? 0) >= 150)),
                 timeoutMs: 8000,
                 intervalMs: 800,
                 minBars: 150,
@@ -472,7 +472,7 @@ export const TradingChartView = memo(function TradingChartView({
 
         if (!controller.signal.aborted) {
           if (result && result.length > 0) {
-            needFullTail = false;
+            if (result.length >= 150) needFullTail = false;
             setManualCandles((prev) => {
               const base = prev ?? new Array<LiveCandle>();
               const res = mergeLiveCandlesWithAutoHeal(
@@ -1315,7 +1315,6 @@ const markersPlugin = createSeriesMarkers(candleSeries, []);
     <div className="flex-1 flex flex-col min-h-0 px-6 py-4 gap-3 overflow-hidden">
       <div className="w-full flex-1 flex flex-col min-h-0 gap-3">
         <div className="shrink-0 flex flex-wrap items-center justify-center gap-2.5">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0F141C] border border-[#1E2633]"><span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: selectedRobotId === "ALL" ? "#10B981" : getRobotColorTheme(robots.find((r) => r.robotId === selectedRobotId)?.magicNumber ?? 0, magicColors).hex }} /><select value={selectedRobotId} onChange={(e) => { const nextId = e.target.value; setSelectedSymbol(""); onSelectRobot?.(nextId); }} aria-label="Filtrar robô no gráfico" className="bg-transparent text-xs font-medium text-gray-100 focus:outline-none cursor-pointer max-w-[200px]"><option value="ALL" className="bg-[#0F141C] text-gray-100">Todos os Robôs ({robots.filter((r) => !r.hidden).length})</option>{robots.filter((r) => !r.hidden).map((r) => (<option key={r.robotId} value={r.robotId} className="bg-[#0F141C] text-gray-100">{r.name} (#{r.magicNumber})</option>))}</select></div>
           <SymbolAutocomplete
             symbols={availableSymbols}
             selectedSymbol={activeSymbol}
