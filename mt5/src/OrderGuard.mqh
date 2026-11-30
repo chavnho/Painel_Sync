@@ -63,6 +63,50 @@ bool ClosePosTk(const ulong tk, uint &rc, string &msg) {
    return (ok && (s.retcode == TRADE_RETCODE_DONE || s.retcode == TRADE_RETCODE_PLACED || s.retcode == TRADE_RETCODE_DONE_PARTIAL));
 }
 
+bool ForwardCommandToEaExecutor(const string id, const string obj) {
+   if(!GlobalVariableCheck("PS_EXECUTOR_ALIVE")) return false;
+   double lastAlive = GlobalVariableGet("PS_EXECUTOR_ALIVE");
+   if((double)TimeLocal() - lastAlive > 5.0) return false;
+
+   FolderCreate("PainelSync");
+   FolderCreate("PainelSync\\cmd_inbox");
+   FolderCreate("PainelSync\\cmd_ack");
+   string ackPath = "PainelSync\\cmd_ack\\" + id + ".json";
+   if(FileIsExist(ackPath)) FileDelete(ackPath);
+
+   int h = FileOpen("PainelSync\\cmd_inbox\\" + id + ".json", FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) return false;
+   FileWriteString(h, obj);
+   FileClose(h);
+
+   if(GlobalVariableCheck("PS_EXECUTOR_CHART_ID")) {
+      long cid = (long)GlobalVariableGet("PS_EXECUTOR_CHART_ID");
+      if(cid > 0) EventChartCustom(cid, 7701, 0, 0.0, id);
+   }
+
+   for(int wait = 0; wait < 50 && !IsStopped(); wait++) {
+      Sleep(50);
+      if(FileIsExist(ackPath)) {
+         int ah = FileOpen(ackPath, FILE_READ | FILE_TXT | FILE_ANSI);
+         if(ah != INVALID_HANDLE) {
+            string resp = "";
+            while(!FileIsEnding(ah)) resp += FileReadString(ah);
+            FileClose(ah);
+            FileDelete(ackPath);
+            bool ok = (StringFind(resp, "\"ok\":true") >= 0);
+            string oTk = ExtractJsonString(resp, "orderTicket");
+            string pTk = ExtractJsonString(resp, "positionTicket");
+            uint rc = (uint)StringToInteger(ExtractJsonString(resp, "retcode"));
+            string msg = ExtractJsonString(resp, "message");
+            SendCommandAck(id, ok, (ulong)StringToInteger(oTk), (ulong)StringToInteger(pTk), rc, msg != "" ? msg : "Executado pelo EaExecutor");
+            return true;
+         }
+      }
+   }
+   SendCommandAck(id, false, 0, 0, 10012, "Timeout aguardando ACK do PainelSync_Executor");
+   return true;
+}
+
 void ExecuteRemoteCommand(const string obj) {
    string id = ExtractJsonString(obj, "id"), act = ExtractJsonString(obj, "action"), sym = ExtractJsonString(obj, "symbol"), side = ExtractJsonString(obj, "side");
    string mgS = ExtractJsonString(obj, "magicNumber"), ptS = ExtractJsonString(obj, "positionTicket"), otS = ExtractJsonString(obj, "orderTicket");
@@ -78,6 +122,7 @@ void ExecuteRemoteCommand(const string obj) {
       SendCommandAck(id, true, 0, 0, 10009, "Ja processado");
       return;
    }
+   if(ForwardCommandToEaExecutor(id, obj)) return;
    MarkCommandProcessed(id);
 
    if(act == "CLOSE_MAGIC") {

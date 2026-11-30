@@ -215,9 +215,12 @@ function pushPairingEvent(
 function resolveManagedSymbol(channel: LiveSyncChannel, rawSymbol: string): string {
   const sym = String(rawSymbol || "").trim().toUpperCase();
   if (!sym) return "WIN$";
-  if (sym.endsWith("$") && channel.activeContracts) {
-    const active = channel.activeContracts[sym.slice(0, -1)];
-    if (active) return active.toUpperCase();
+  if (channel.activeContracts) {
+    const cleanRoot = sym.replace(/[\$@].*$/, "");
+    if ((sym === cleanRoot && (cleanRoot === "WIN" || cleanRoot === "WDO" || cleanRoot === "IND" || cleanRoot === "DOL")) || sym.includes("$") || sym.includes("@")) {
+      const active = channel.activeContracts[cleanRoot];
+      if (active) return active.toUpperCase();
+    }
   }
   return sym;
 }
@@ -230,6 +233,9 @@ function getWatchSymbolsForChannel(channelId: string, channel: LiveSyncChannel):
     const tf = bot.timeframe.toUpperCase();
     const key = `${sym}:${tf}`;
     if (!seen.has(key)) { seen.add(key); list.push({ symbol: sym, timeframe: tf }); }
+    const rawSym = String(bot.symbol || "").trim().toUpperCase();
+    const isSeries = rawSym.includes("$") || rawSym.includes("@");
+    if (isSeries && !seen.has(`${rawSym}:${tf}`)) { seen.add(`${rawSym}:${tf}`); list.push({ symbol: rawSym, timeframe: tf }); }
     if (bot.strategyType === "wdo_opening_zones" && !seen.has(`WDO@N:${tf}`)) { seen.add(`WDO@N:${tf}`); list.push({ symbol: "WDO@N", timeframe: tf }); }
   }
   return list;
@@ -241,7 +247,9 @@ function runManagedRobotsCycle(channelId: string, channel: LiveSyncChannel) {
   for (const bot of activeBots) {
     const resolvedSymbol = resolveManagedSymbol(channel, bot.symbol);
     const tf = bot.timeframe.toUpperCase();
-    const analysisSym = bot.strategyType === "wdo_opening_zones" ? "WDO@N" : resolvedSymbol;
+    const rawSym = String(bot.symbol || "").trim().toUpperCase();
+    const isSeries = rawSym.includes("$") || rawSym.includes("@");
+    const analysisSym = bot.strategyType === "wdo_opening_zones" ? "WDO@N" : (isSeries ? rawSym : resolvedSymbol);
     const candles = chartCandlesCache.get(`${channelId}:${analysisSym}:${tf}`) || chartCandlesCache.get(`${channelId}:${resolvedSymbol}:${tf}`) || [];
     let openPosition: { side: "COMPRA" | "VENDA"; volume: number; entryPrice: number; currentPrice: number; sl: number; tp: number; floatingPnlBrl: number } | null = null;
     let dailyPnlBrl = 0;
@@ -1587,7 +1595,7 @@ async function startServer() {
       return;
     }
 
-    const validActions = ["CLOSE_MAGIC", "CANCEL_ORDERS", "CLOSE_ALL", "OPEN_ORDER", "MODIFY_SL_TP"];
+    const validActions = ["CLOSE_MAGIC", "CANCEL_ORDERS", "CLOSE_ALL", "OPEN_ORDER", "MODIFY_SL_TP", "PING_EXECUTOR"];
     const action = String(req.body?.action || "").toUpperCase().trim();
     if (!validActions.includes(action)) {
       res.status(400).json({ error: "Ação de comando inválida." });
@@ -1599,7 +1607,7 @@ async function startServer() {
       id: commandId,
       channelId,
       magicNumber: (req.body?.magicNumber !== undefined && req.body?.magicNumber !== null && String(req.body?.magicNumber).trim() !== "") ? Number(req.body.magicNumber) : undefined,
-      action: action as "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP",
+      action: action as "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP" | "PING_EXECUTOR",
       symbol: req.body?.symbol ? String(req.body.symbol) : undefined,
       side: req.body?.side === "COMPRA" || req.body?.side === "VENDA" ? req.body.side : undefined,
       volume: Number(req.body?.volume) || undefined,
@@ -1734,6 +1742,11 @@ async function startServer() {
       const channelId = String(req.body?.channelId || "");
       const token = String(req.body?.token || "");
       const mode = req.body?.mode === "ea" ? "ea" : "service";
+      if (mode === "ea") {
+        const eaPath = path.join(__dirname, "mt5", "PainelSync_Executor.mq5");
+        const eaCode = fs.readFileSync(eaPath, "utf8");
+        return res.json({ ok: true, code: eaCode });
+      }
       const code = assemblePainelSyncMq5({ endpointUrl, channelId, token, mode });
       return res.json({ ok: true, code });
     } catch (err) {

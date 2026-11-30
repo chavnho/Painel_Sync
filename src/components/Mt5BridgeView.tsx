@@ -5,7 +5,7 @@ import type {
   PairingAttemptEvent,
   RobotStream,
 } from '../types/trading';
-import { fetchAssembledPainelSyncMql5 } from '../utils/mt5Bridge';
+import { fetchAssembledPainelSyncMql5, sendRemoteCommand } from '../utils/mt5Bridge';
 import { LivePairingMonitor } from './LivePairingMonitor';
 
 interface Mt5BridgeViewProps {
@@ -30,6 +30,8 @@ export function Mt5BridgeView({
   const [magicInput, setMagicInput] = useState<number>(0);
   const [robotNameInput, setRobotNameInput] = useState<string>('Robo_MT5');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [pingResult, setPingResult] = useState<string | null>(null);
+  const [pingLoading, setPingLoading] = useState<boolean>(false);
 
   const originUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -41,8 +43,11 @@ export function Mt5BridgeView({
     return `${originUrl}/api/mt5-sync/${creds.channelId}`;
   }, [originUrl, creds.channelId]);
 
+  const [mql5Mode, setMql5Mode] = useState<'service' | 'ea'>('service');
   const [mql5Code, setMql5Code] = useState<string>('');
-  useEffect(() => { let alive = true; fetchAssembledPainelSyncMql5({ endpointUrl: originUrl || 'http://127.0.0.1:3000', token: creds.token, channelId: creds.channelId, mode: 'service' }).then((c) => { if (alive) setMql5Code(c); }).catch(() => {}); return () => { alive = false; }; }, [originUrl, creds.token, creds.channelId]);
+  useEffect(() => { let alive = true; fetchAssembledPainelSyncMql5({ endpointUrl: originUrl || 'http://127.0.0.1:3000', token: creds.token, channelId: creds.channelId, mode: mql5Mode }).then((c) => { if (alive) setMql5Code(c); }).catch(() => {}); return () => { alive = false; }; }, [originUrl, creds.token, creds.channelId, mql5Mode]);
+
+  const handleTestExecutor = async () => { setPingLoading(true); setPingResult('Enviando PING ao EA Executor...'); try { const res = await sendRemoteCommand(creds.channelId, creds.token, { action: 'PING_EXECUTOR', magicNumber: magicInput > 0 ? magicInput : 261101, symbol: 'WIN$N' }); setPingResult(res.ok ? 'PING enviado! Confira o HUD no grafico do MT5 e o Monitor acima.' : (res.error || 'Falha ao enviar PING')); } catch (e) { setPingResult(e instanceof Error ? e.message : String(e)); } finally { setPingLoading(false); } };
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -194,12 +199,12 @@ export function Mt5BridgeView({
                 <Copy className="w-3.5 h-3.5" />
               )}
               <span>
-                {copiedKey === 'script' ? 'Código Copiado!' : 'Copiar PainelSync.mq5'}
+                {copiedKey === 'script' ? 'Código Copiado!' : (mql5Mode === 'ea' ? 'Copiar PainelSync_Executor.mq5' : 'Copiar Painel_Sync.mq5')}
               </span>
             </button>
           </div>
 
-          <div className="p-5 space-y-4">
+          <div className="p-5 space-y-4"><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => setMql5Mode('service')} className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${mql5Mode === 'service' ? 'bg-sky-500/15 border-sky-500/40 text-sky-300' : 'bg-[#090D12] border-[#1E2633] text-gray-400 hover:text-gray-200'}`}>1. Serviço Telemetria (Painel_Sync.mq5 · Services)</button><button type="button" onClick={() => setMql5Mode('ea')} className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${mql5Mode === 'ea' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#090D12] border-[#1E2633] text-gray-400 hover:text-gray-200'}`}>2. EA Executor Geral (PainelSync_Executor.mq5 · Experts)</button><button type="button" onClick={handleTestExecutor} disabled={pingLoading} className="px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 cursor-pointer disabled:opacity-50">{pingLoading ? 'Testando...' : 'Testar Executor EA (Ping)'}</button>{pingResult && <span className="text-[11px] text-emerald-300">{pingResult}</span>}</div>
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

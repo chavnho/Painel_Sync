@@ -258,7 +258,7 @@ export async function sendRemoteCommand(
   channelId: string,
   token: string,
   payload: {
-    action: "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP";
+    action: "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP" | "PING_EXECUTOR";
     magicNumber?: number;
     symbol?: string;
     side?: "COMPRA" | "VENDA";

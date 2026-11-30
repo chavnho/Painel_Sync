@@ -257,7 +257,7 @@ export interface PersistedCommandRecord {
   id: string;
   channelId: string;
   magicNumber?: number;
-  action: "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP";
+  action: "CLOSE_MAGIC" | "CANCEL_ORDERS" | "CLOSE_ALL" | "OPEN_ORDER" | "MODIFY_SL_TP" | "PING_EXECUTOR";
   symbol?: string;
   side?: "COMPRA" | "VENDA";
   volume?: number;

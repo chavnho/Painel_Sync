@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import React from 'react';
 import { Check, Copy, Info, Trash2 } from 'lucide-react';
 import type { DashboardTelemetry, PairingAttemptEvent } from '../types/trading';
-import { fetchAssembledPainelSyncMql5 } from '../utils/mt5Bridge';
+import { fetchAssembledPainelSyncMql5, sendRemoteCommand } from '../utils/mt5Bridge';
 
 interface ConnectViewProps {
   streamStatus: 'connecting' | 'listening' | 'error';
@@ -16,6 +16,8 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
   useEffect(() => { const id = window.setInterval(() => setNowMs(Date.now()), 1000); return () => window.clearInterval(id); }, []);
   const [copiedField, setCopiedField] = React.useState<'channelId' | 'token' | 'endpoint' | 'eaCode' | null>(null);
   const [mqlMode, setMqlMode] = React.useState<'ea' | 'service'>('ea');
+  const [pingLoading, setPingLoading] = React.useState(false);
+  const [pingMsg, setPingMsg] = React.useState<string | null>(null);
   const [logFilter, setLogFilter] = React.useState<'all' | 'orders' | 'positions' | 'connection' | 'server'>('all');
   const inferCat = (ev: PairingAttemptEvent) => ev.category ?? (ev.source === 'ping' ? 'connection' : ev.source === 'mt5' ? 'connection' : 'server');
   const filteredLogs = React.useMemo(() => logFilter === 'all' ? pairingEvents : pairingEvents.filter((ev) => inferCat(ev) === logFilter), [pairingEvents, logFilter]);
@@ -54,6 +56,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
       window.setTimeout(() => setCopiedField(null), 1500);
     }
   };
+  const handlePingExecutor = async () => { setPingLoading(true); setPingMsg('Enviando PING ao EA Executor...'); try { const res = await sendRemoteCommand(creds.channelId, creds.token, { action: 'PING_EXECUTOR', magicNumber: 261101, symbol: 'WIN$N' }); setPingMsg((res?.ok || Boolean(res?.id)) ? 'PING enviado (' + (res.id || 'OK') + ')! Confira o HUD no grafico do MT5.' : (res.message || 'Falha ao enviar PING')); } catch (e) { setPingMsg(e instanceof Error ? e.message : String(e)); } finally { setPingLoading(false); } };
   const statusColor = { connecting: 'text-blue-400', listening: 'text-emerald-400', error: 'text-rose-400' } as const;
 
   return (
@@ -102,8 +105,10 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
             </div>
             <button type="button" onClick={() => copyValue('eaCode')} className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors cursor-pointer">
               {copiedField === 'eaCode' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedField === 'eaCode' ? 'Código copiado!' : mqlMode === 'service' ? 'Copiar código do Serviço (Painel_Sync.mq5)' : 'Copiar código do EA (Painel_Sync.mq5)'}
+              {copiedField === 'eaCode' ? 'Código copiado!' : mqlMode === 'service' ? 'Copiar código do Serviço (Painel_Sync.mq5)' : 'Copiar código do EA (PainelSync_Executor.mq5)'}
             </button>
+            <button type="button" onClick={handlePingExecutor} disabled={pingLoading} className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-300 transition-colors cursor-pointer disabled:opacity-50">{pingLoading ? 'Testando Executor EA...' : 'Testar Executor EA (Ping sem ordem)'}</button>
+            {pingMsg && <div className="text-[11px] text-emerald-300 text-center">{pingMsg}</div>}
           </div>
           <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
           <h2 className="text-lg font-semibold flex items-center gap-2"><Info className="w-5 h-5 text-gray-400" />Conta MT5</h2>
