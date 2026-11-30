@@ -428,12 +428,13 @@ export const TradingChartView = memo(function TradingChartView({
       if (isFirstLoad) {
         setIsLoading(true);
         setManualError(null);
+        setManualCandles(null);
       }
       try {
         const { channelId, token } = loadOrCreateMt5SyncCredentials();
         const mt5Tf = toMt5Timeframe(selectedTf);
         const shouldHeal =
-          !isFirstLoad && forceHealNext && Date.now() - lastHealAt >= 15_000;
+          !isFirstLoad && forceHealNext && Date.now() - lastHealAt >= 6_000;
         if (shouldHeal) {
           forceHealNext = false;
           lastHealAt = Date.now();
@@ -445,7 +446,7 @@ export const TradingChartView = memo(function TradingChartView({
               activeSymbol,
               mt5Tf,
               {
-                force: forceRefreshRef.current || !symbolRobotsRef.current.some((r) => (((r.timeframe || '').toUpperCase() === selectedTf.toUpperCase() && (r.candles?.length ?? 0) >= 150) || (r.candlesByTimeframe?.[selectedTf.toUpperCase()]?.length ?? 0) >= 150)),
+                force: true,
                 timeoutMs: 8000,
                 intervalMs: 800,
                 minBars: 150,
@@ -458,7 +459,7 @@ export const TradingChartView = memo(function TradingChartView({
                 token,
                 activeSymbol,
                 mt5Tf,
-                { force: true, timeoutMs: 8000, intervalMs: 800, signal: controller.signal }
+                { force: true, timeoutMs: 10000, intervalMs: 700, minBars: 150, signal: controller.signal }
               )
             : await fetchCandles(
                 channelId,
@@ -472,7 +473,7 @@ export const TradingChartView = memo(function TradingChartView({
 
         if (!controller.signal.aborted) {
           if (result && result.length > 0) {
-            if (result.length >= 150) needFullTail = false;
+            if (result.length >= 150) { needFullTail = false; } else { needFullTail = true; forceHealNext = true; }
             setManualCandles((prev) => {
               const base = prev ?? new Array<LiveCandle>();
               const res = mergeLiveCandlesWithAutoHeal(
@@ -481,7 +482,7 @@ export const TradingChartView = memo(function TradingChartView({
                 timeframeToSeconds(selectedTf),
                 isFirstLoad
               );
-              if (res.hadGap) {
+              if (res.hadGap || res.candles.length < 150) {
                 needFullTail = true;
                 forceHealNext = true;
               }
@@ -524,7 +525,7 @@ export const TradingChartView = memo(function TradingChartView({
       controller.abort();
       clearInterval(interval);
     };
-  }, [activeSymbol, selectedTf, reloadToken]);
+  }, [activeSymbol, selectedTf, selectedRobotId, reloadToken]);
 
 
   // Seleciona a melhor série mestre de candles para o ativo + timeframe escolhido
