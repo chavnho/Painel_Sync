@@ -124,6 +124,7 @@ void ExecuteRemoteCommand(const string obj) {
    }
    if(ForwardCommandToEaExecutor(id, obj)) return;
    MarkCommandProcessed(id);
+   if(act == "OPEN_ORDER" || act == "MODIFY_SL_TP") { SendCommandAck(id, false, 0, 0, 10016, "Bloqueado: anexe PainelSync_Executor em um grafico do MT5"); return; }
 
    if(act == "CLOSE_MAGIC") {
       if(tPos > 0) { uint rc = 0; string m = ""; bool ok = ClosePosTk(tPos, rc, m); SendCommandAck(id, ok, 0, tPos, rc, ok ? "Zerada" : m); return; }

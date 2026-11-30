@@ -328,6 +328,8 @@ void SendAccountAndRobotsTelemetry()
    }
    json += "]}";
 
+   bool execAlive = (GlobalVariableCheck("PS_EXECUTOR_ALIVE") && ((double)TimeLocal() - GlobalVariableGet("PS_EXECUTOR_ALIVE") <= 5.0));
+   if(StringSubstr(json, StringLen(json) - 1, 1) == "}") json = StringSubstr(json, 0, StringLen(json) - 1) + ",\"eaExecutorAlive\":" + (execAlive ? "true" : "false") + "}";
    if(InpDebug)
       Print("PainelSync [DEBUG] Telemetria: ", json);
 

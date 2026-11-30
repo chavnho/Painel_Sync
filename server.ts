@@ -273,6 +273,15 @@ function runManagedRobotsCycle(channelId: string, channel: LiveSyncChannel) {
     }
     const evalRes = evaluateManagedRobot({ robot: bot, candles, resolvedSymbol, openPosition, dailyPnlBrl, hasPendingCommand: hasActiveCommandForMagic(channelId, bot.magicNumber), tradesTodayCount, consecutiveLosses, brokerSpec });
     if (evalRes.directive) {
+      if (evalRes.directive.type === "MODIFY_SL_TP") continue;
+      if (evalRes.directive.type === "OPEN_ORDER" && !channel.eaExecutorAlive) {
+        const blockedMsg = "Bloqueado: anexe o EA PainelSync_Executor em um grafico do MT5 para operar em Producao.";
+        if (bot.lastDecision !== blockedMsg) {
+          updateManagedRobotDecision(bot.id, blockedMsg);
+          pushPairingEvent(channel, { outcome: "error", httpStatus: 409, source: "backend", category: "orders", summary: "Robo " + bot.name + " (#" + bot.magicNumber + "): bloqueado sem EA Executor", detail: blockedMsg, symbol: evalRes.directive.symbol, magicNumber: bot.magicNumber });
+        }
+        continue;
+      }
       const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const created = enqueueCommand({ id: cmdId, channelId, magicNumber: bot.magicNumber, action: evalRes.directive.type, symbol: evalRes.directive.symbol, side: evalRes.directive.side, volume: evalRes.directive.volume, sl: evalRes.directive.sl, tp: evalRes.directive.tp, ttlSeconds: 15 });
       markManagedRobotSignal(bot.id, evalRes.directive.barTime, evalRes.decision);
@@ -1077,6 +1086,7 @@ async function startServer() {
     }
 
     mergeChannelSymbols(channel, body.symbols);
+    if (typeof body.eaExecutorAlive === "boolean") channel.eaExecutorAlive = body.eaExecutorAlive;
     if (body.activeContracts && typeof body.activeContracts === 'object') {
       channel.activeContracts = { ...channel.activeContracts, ...(body.activeContracts as Record<string, string>) };
     }

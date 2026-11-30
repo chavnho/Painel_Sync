@@ -53,6 +53,7 @@ export interface PairingAttemptEvent {
 }
 
 export interface LiveSyncChannel {
+  eaExecutorAlive?: boolean;
   token: string;
   updatedAtMs: number;
   lastEaHeartbeatMs?: number;
