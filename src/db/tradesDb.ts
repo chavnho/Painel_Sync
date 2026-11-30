@@ -618,3 +618,22 @@ export function loadDiscoveredMt5Robots(channelId: string): PersistedDiscoveredR
   if (!channelId) return [];
   return selectDiscoveredBotsStmt.all(channelId).map((r) => ({ robotId: String(r.robot_id || `mt5_magic_${Number(r.magic_number) || 0}`), robotName: String(r.robot_name || `Robo #${Number(r.magic_number) || 0}`), magicNumber: Number(r.magic_number) || 0, symbol: String(r.symbol || ""), timeframe: String(r.timeframe || "M5"), lastSeenAt: String(r.last_seen_at || "") }));
 }
+db.exec(`CREATE TABLE IF NOT EXISTS channel_active_contracts (channel_id TEXT PRIMARY KEY, contracts_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);`);
+const upsertActiveContractsStmt = db.prepare(`INSERT INTO channel_active_contracts VALUES (?,?,?) ON CONFLICT(channel_id) DO UPDATE SET contracts_json=excluded.contracts_json, updated_at=excluded.updated_at`);
+const selectActiveContractsStmt = db.prepare(`SELECT contracts_json FROM channel_active_contracts WHERE channel_id = ? LIMIT 1`);
+
+export function saveChannelActiveContracts(channelId: string, contracts: Record<string, string>): void {
+  if (!channelId || !contracts || typeof contracts !== "object") return;
+  upsertActiveContractsStmt.run(channelId, JSON.stringify(contracts), new Date().toISOString());
+}
+
+export function loadChannelActiveContracts(channelId: string): Record<string, string> {
+  const row = channelId ? selectActiveContractsStmt.all(channelId).at(0) : undefined;
+  if (!row || !row.contracts_json) return {};
+  try {
+    const parsed = JSON.parse(String(row.contracts_json));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}

@@ -6,7 +6,9 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { PendingRequest, PairingAttemptEvent, LiveSyncChannel, NormalizedCandle} from "./types";
-import { persistExecutedTrades, loadPersistedTradesForAccount, setRobotHiddenPreference, loadHiddenMagicsForAccount, enqueueCommand, pollAndDispatchPendingCommands, acknowledgeCommand, listRecentCommands, listManagedRobots, createManagedRobot, updateManagedRobot, markManagedRobotSignal, updateManagedRobotDecision, deleteManagedRobot, hasActiveCommandForMagic, saveChannelAccountState, loadChannelAccountState, upsertDiscoveredMt5Robots, loadDiscoveredMt5Robots } from "./src/db/tradesDb";
+import { persistExecutedTrades, loadPersistedTradesForAccount, setRobotHiddenPreference, loadHiddenMagicsForAccount, enqueueCommand, pollAndDispatchPendingCommands, acknowledgeCommand, listRecentCommands, listManagedRobots, createManagedRobot, updateManagedRobot, markManagedRobotSignal, updateManagedRobotDecision, deleteManagedRobot, hasActiveCommandForMagic, saveChannelAccountState, loadChannelAccountState,
+  saveChannelActiveContracts,
+  loadChannelActiveContracts, upsertDiscoveredMt5Robots, loadDiscoveredMt5Robots } from "./src/db/tradesDb";
 import { evaluateManagedRobot, resolveSymbolTickSpec, snapVolumeToLot } from "./src/engine/robotEngine";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -672,7 +674,7 @@ async function startServer() {
       account: loadChannelAccountState(channelId),
       robots: new Map(),
       symbols: [],
-    activeContracts: {},
+    activeContracts: loadChannelActiveContracts(channelId),
       pairingEvents: [],
       subscribers: new Set(),
     };
@@ -1089,6 +1091,7 @@ async function startServer() {
     if (typeof body.eaExecutorAlive === "boolean") channel.eaExecutorAlive = body.eaExecutorAlive;
     if (body.activeContracts && typeof body.activeContracts === 'object') {
       channel.activeContracts = { ...channel.activeContracts, ...(body.activeContracts as Record<string, string>) };
+      saveChannelActiveContracts(channelId, channel.activeContracts);
     }
 
     const hasRobotPayload =
