@@ -14,7 +14,7 @@ interface ConnectViewProps {
 export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSession, creds }: ConnectViewProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setNowMs(Date.now()), 1000); return () => window.clearInterval(id); }, []);
-  const [copiedField, setCopiedField] = React.useState<'channelId' | 'token' | 'endpoint' | 'eaCode' | null>(null);
+  const [copiedField, setCopiedField] = React.useState<'channelId' | 'token' | 'endpoint' | 'serviceCode' | 'eaCode' | null>(null);
   const [mqlMode, setMqlMode] = React.useState<'ea' | 'service'>('ea');
   const [pingLoading, setPingLoading] = React.useState(false);
   const [pingMsg, setPingMsg] = React.useState<string | null>(null);
@@ -23,11 +23,11 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
   const filteredLogs = React.useMemo(() => logFilter === 'all' ? pairingEvents : pairingEvents.filter((ev) => inferCat(ev) === logFilter), [pairingEvents, logFilter]);
   const endpointUrl = window.location.origin;
 
-  const copyValue = async (field: 'channelId' | 'token' | 'endpoint' | 'eaCode', value?: string) => {
+  const copyValue = async (field: 'channelId' | 'token' | 'endpoint' | 'serviceCode' | 'eaCode', value?: string) => {
     let textToCopy = value ?? '';
-    if (field === 'eaCode') {
+    if (field === 'serviceCode' || field === 'eaCode') {
       try {
-        textToCopy = await fetchAssembledPainelSyncMql5({ endpointUrl, token: creds.token, channelId: creds.channelId, mode: mqlMode });
+        textToCopy = await fetchAssembledPainelSyncMql5({ endpointUrl, token: creds.token, channelId: creds.channelId, mode: field === 'serviceCode' ? 'service' : 'ea' });
       } catch (err) {
         alert(err instanceof Error ? err.message : 'Erro ao montar codigo MQL5 no servidor. Reinicie o npm run dev.');
         return;
@@ -93,20 +93,25 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
                 </div>
               ))}
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between text-[11px] text-gray-400">
-                <span>Tipo de Execução no MT5</span>
-                <span className="font-mono text-gray-500">{mqlMode === 'service' ? 'MQL5\\Services\\' : 'MQL5\\Experts\\'}</span>
+                <span>Arquivos obrigatórios no MetaTrader 5 (instale ambos)</span>
               </div>
-              <div className="grid grid-cols-2 gap-1 bg-[#090D12] p-1 rounded-lg border border-[#1E2633]">
-                <button type="button" onClick={() => setMqlMode('ea')} className={`py-1.5 px-2 rounded text-[11px] font-medium transition-colors cursor-pointer ${mqlMode === 'ea' ? 'bg-[#1F2937] text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}>Expert Advisor (Gráfico)</button>
-                <button type="button" onClick={() => setMqlMode('service')} className={`py-1.5 px-2 rounded text-[11px] font-medium transition-colors cursor-pointer ${mqlMode === 'service' ? 'bg-[#1F2937] text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}>Serviço (2º Plano)</button>
-              </div>
+              <button type="button" onClick={() => copyValue('serviceCode')} className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors cursor-pointer">
+                <span className="flex items-center gap-2">
+                  {copiedField === 'serviceCode' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedField === 'serviceCode' ? 'Serviço copiado!' : '1. Copiar Serviço (Painel_Sync.mq5)'}
+                </span>
+                <span className="font-mono text-[10px] text-sky-100/90">MQL5\Services\</span>
+              </button>
+              <button type="button" onClick={() => copyValue('eaCode')} className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors cursor-pointer">
+                <span className="flex items-center gap-2">
+                  {copiedField === 'eaCode' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedField === 'eaCode' ? 'EA Executor copiado!' : '2. Copiar EA Executor (PainelSync_Executor.mq5)'}
+                </span>
+                <span className="font-mono text-[10px] text-emerald-100/90">MQL5\Experts\</span>
+              </button>
             </div>
-            <button type="button" onClick={() => copyValue('eaCode')} className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors cursor-pointer">
-              {copiedField === 'eaCode' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedField === 'eaCode' ? 'Código copiado!' : mqlMode === 'service' ? 'Copiar código do Serviço (Painel_Sync.mq5)' : 'Copiar código do EA (PainelSync_Executor.mq5)'}
-            </button>
             <button type="button" onClick={handlePingExecutor} disabled={pingLoading} className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-300 transition-colors cursor-pointer disabled:opacity-50">{pingLoading ? 'Testando Executor EA...' : 'Testar Executor EA (Ping sem ordem)'}</button>
             {pingMsg && <div className="text-[11px] text-emerald-300 text-center">{pingMsg}</div>}
           </div>
