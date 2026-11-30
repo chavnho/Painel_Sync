@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import React from 'react';
-import { Check, Copy, Info, Trash2 } from 'lucide-react';
+import { Check, Copy, Download, Info, Trash2, Upload } from 'lucide-react';
 import type { DashboardTelemetry, PairingAttemptEvent } from '../types/trading';
-import { fetchAssembledPainelSyncMql5, sendRemoteCommand } from '../utils/mt5Bridge';
+import { fetchAssembledPainelSyncMql5, saveMt5SyncCredentials, sendRemoteCommand } from '../utils/mt5Bridge';
 
 interface ConnectViewProps {
   streamStatus: 'connecting' | 'listening' | 'error';
@@ -18,6 +18,7 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
   const [mqlMode, setMqlMode] = React.useState<'ea' | 'service'>('ea');
   const [pingLoading, setPingLoading] = React.useState(false);
   const [pingMsg, setPingMsg] = React.useState<string | null>(null);
+  const restoreInputRef = React.useRef<HTMLInputElement | null>(null);
   const [logFilter, setLogFilter] = React.useState<'all' | 'orders' | 'positions' | 'connection' | 'server'>('all');
   const inferCat = (ev: PairingAttemptEvent) => ev.category ?? (ev.source === 'ping' ? 'connection' : ev.source === 'mt5' ? 'connection' : 'server');
   const filteredLogs = React.useMemo(() => logFilter === 'all' ? pairingEvents : pairingEvents.filter((ev) => inferCat(ev) === logFilter), [pairingEvents, logFilter]);
@@ -57,6 +58,34 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
     }
   };
   const handlePingExecutor = async () => { setPingLoading(true); setPingMsg('Enviando PING ao EA Executor...'); try { const res = await sendRemoteCommand(creds.channelId, creds.token, { action: 'PING_EXECUTOR', magicNumber: 261101, symbol: 'WIN$N' }); setPingMsg((res?.ok || Boolean(res?.id)) ? 'PING enviado (' + (res.id || 'OK') + ')! Confira o HUD no grafico do MT5.' : (res.message || 'Falha ao enviar PING')); } catch (e) { setPingMsg(e instanceof Error ? e.message : String(e)); } finally { setPingLoading(false); } };
+  const handleDownloadBackup = () => {
+    const payload = JSON.stringify({ app: 'PainelSync', channelId: creds.channelId, token: creds.token, exportedAt: new Date().toISOString() }, null, 2);
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `painel-sync-chave-${creds.channelId}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+  const handleRestoreBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.item(0);
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed?.channelId || !parsed?.token) {
+        alert('Arquivo de chave invalido (channelId/token ausentes).');
+        return;
+      }
+      saveMt5SyncCredentials({ channelId: parsed.channelId, token: parsed.token });
+      window.location.reload();
+    } catch {
+      alert('Nao foi possivel ler o arquivo JSON da chave.');
+    }
+  };
   const statusColor = { connecting: 'text-blue-400', listening: 'text-emerald-400', error: 'text-rose-400' } as const;
 
   return (
@@ -75,7 +104,20 @@ export function ConnectView({ streamStatus, telemetry, pairingEvents, onClearSes
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="p-6 rounded-xl bg-[#0F141C] border border-[#1E2633] space-y-4">
-            <h3 className="text-sm font-semibold text-gray-300">Dados de Conexão</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-gray-300">Dados de Conexão</h3>
+              <div className="flex items-center gap-1.5">
+                <input ref={restoreInputRef} type="file" accept="application/json,.json" onChange={handleRestoreBackup} className="hidden" />
+                <button type="button" onClick={handleDownloadBackup} title="Salvar backup da chave (Channel ID + Token) em disco" className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#161D27] hover:bg-[#1E2633] border border-[#1E2633] text-[11px] font-medium text-gray-300 hover:text-emerald-300 transition-colors cursor-pointer">
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Backup</span>
+                </button>
+                <button type="button" onClick={() => restoreInputRef.current?.click()} title="Restaurar chave de canal a partir de backup .json" className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#161D27] hover:bg-[#1E2633] border border-[#1E2633] text-[11px] font-medium text-gray-300 hover:text-sky-300 transition-colors cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Restaurar</span>
+                </button>
+              </div>
+            </div>
             <div className="space-y-2">
               {[
                 { key: 'endpoint' as const, label: 'Endpoint:', val: endpointUrl },

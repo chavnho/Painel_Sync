@@ -47,6 +47,15 @@ export function loadOrCreateMt5SyncCredentials(): Mt5SyncCredentials {
   return regenerateMt5SyncCredentials();
 }
 
+export function saveMt5SyncCredentials(next: Mt5SyncCredentials): Mt5SyncCredentials {
+  const clean: Mt5SyncCredentials = {
+    channelId: String(next.channelId || '').trim(),
+    token: String(next.token || '').trim(),
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+  return clean;
+}
+
 export function regenerateMt5SyncCredentials(): Mt5SyncCredentials {
   const creds: Mt5SyncCredentials = {
     channelId: randomId('ps_', 10),
